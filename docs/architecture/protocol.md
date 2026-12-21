@@ -68,6 +68,26 @@ A field that may be `null` may also be left out. The reference implementation al
   per-seat value (`availability`, `readiness`) is an array of eight
   (docs/decisions/0019-eight-person-pods.md). A host refuses a guest of a lower minor with
   `version`, and a guest leaves a host of a lower minor the same way.
+- Minor 9 (Orca 3.0) adds the action `balance`. The answer is the `reordered` event of every
+  minor, so a guest of an older minor in a Pod with a minor 9 host just sees the new order. A
+  guest sends the action only when the agreed minor is 9 or more; a host before it would call
+  it `invalid` (`Action::Unknown`).
+- Minor 10 adds Discord Sync. A guest sends the `voice` action only to a compatible
+  host. The host assigns the authenticated seat and sends the complete `voices`
+  message to compatible guests after a change, on resync and on admission to a
+  Pod with choices. It travels outside the queue event sequence. See
+  [Discord Sync](../design/discord-sync.md).
+- Minor 11 adds an optional `singer_lead_ms` to host status. The host sends
+  it only to opted-in listeners that negotiated minor 11 or later. Older
+  peers keep their existing status format. The host derives it from ordinary
+  player reports and ignores any guest-supplied aggregate.
+- Minor 12 adds optional `voice_timing` to status. Only participating
+  guests on minor 12 or later exchange it with the host. A guest reports
+  its local timing and the host sends the group result. A singer's output
+  allowance goes to listeners only. Older peers keep the previous fields.
+- Minor 13 adds an optional `utc_anchor` to host status during Discord Sync.
+  Only participating guests at minor 13 or later receive it. Guests never
+  supply the host with a time reference.
 - Field names, type names and enumeration values are lower-case with underscores and never change
   meaning within a major version. The test `tests/names.rs` pins every one of them.
 
@@ -76,7 +96,7 @@ Enumerations come in two kinds:
 | Kind | Unknown value | Which |
 | --- | --- | --- |
 | Labels | Read as "something else" and shown that way | provider, capability, availability state, refusal reason, end reason, transition reason, timeline cause, load failure, rejection reason, participant change, follow mode, player state, lock state |
-| State | Protocol violation | play state, repeat mode, presence, readiness, ready outcome, intent outcome |
+| State | Protocol violation | play state, repeat mode, presence, readiness, ready outcome, intent outcome, voice mode |
 
 An unknown `do`, `e`, `at` or `via` is not a violation either. The host rejects an intent with an
 unknown action or place as `invalid` and refuses an unknown way of asking for admission. A guest
@@ -275,6 +295,7 @@ ready at `position_ms` and let it run at `at`.
 | `remove` | `item` | Item leaves `upcoming` |
 | `clear` | | Removes the upcoming items that existed at `base_rev` |
 | `shuffle` | | Reorders `upcoming` once |
+| `balance` (minor 9) | | Reorders `upcoming` so that each person who added a track takes turns; answered with `reordered`. A host before minor 9 answers `invalid`, so a guest sends it only to a host of minor 9 or later (docs/decisions/0028-queue-balance.md) |
 | `repeat` | `mode`: `off`, `track`, `queue` | Sets the repeat mode |
 | `play` | | Resumes, or starts the first upcoming item when nothing is loaded |
 | `pause` | | Holds |
@@ -417,11 +438,14 @@ that is not known is `null`. A `status` is a report. It never changes session st
 | `follow` | `following`, or `independent` when the participant listens on their own |
 | `player` | `absent`, `idle`, `loading`, `playing`, `paused`, `error` |
 | `position_ms`, `position_at` | The position the player last reported and the host time of that reading |
+| `voice_timing` | Optional object with `synced` (boolean) and `output_ms` (0 to 200). Zero means no extra allowance. |
+| `singer_lead_ms` | Optional signed lead of the current singer (older hosts may report a pair), from -120 to 120 ms. A positive value reduces listener delay. |
 | `error_ms` | Reported position minus expected position. Positive is ahead. |
 | `lock` | Drift controller state: `idle`, `acquiring`, `locked`, `correcting`, `cooldown`, `stabilizing`, `holding` |
 | `corrections` | Corrections made since the sender joined |
 | `offset_us`, `uncertainty_us` | Estimated host wall clock minus the sender's wall clock, and the half-width of the interval the estimate lies in |
 | `rtt_us` | Round-trip time of the clock exchange |
+| `utc_anchor` | Optional host UTC estimate at monotonic zero (`unix_zero_us`), monotonic reading at measurement (`measured_us`) and estimated `uncertainty_us` from 1 to 300000. All are integer microseconds. |
 | `drift_ppb` | Estimated rate at which the two clocks move apart, in parts per billion |
 
 `error_ms` compares positions that the players report. It says nothing certain about what is

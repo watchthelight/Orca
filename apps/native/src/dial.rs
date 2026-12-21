@@ -179,7 +179,8 @@ impl Dial {
     fn run(&mut self) {
         if !self.running {
             self.running = true;
-            self.last = None;
+            // The first refresh may be only a few milliseconds away.
+            self.last = Some(Instant::now());
         }
     }
 
@@ -196,6 +197,27 @@ impl Dial {
         }
     }
 
+    /// Animation effects were switched off during a turn. Keep a held sun under
+    /// the pointer and let a thrown sun stop where it is.
+    pub fn finish_motion(&mut self) -> Effects {
+        self.running = false;
+        self.last = None;
+        self.p = self.opening.jump(self.open);
+        match self.moving {
+            Moving::Travel => self.send(self.goal, self.then_release, true),
+            Moving::Coast => self.rest(),
+            Moving::Hand | Moving::Settle => {
+                self.turn(self.aim - self.way);
+                self.way = self.aim;
+                if self.moving == Moving::Settle {
+                    return self.rest();
+                }
+                Effects::default()
+            }
+            Moving::Rest => Effects::default(),
+        }
+    }
+
     /// One frame (`step`): the opening, then what moves the sun. Whether another is wanted,
     /// and what to keep.
     pub fn frame(&mut self, now: Instant) -> Effects {
@@ -203,8 +225,9 @@ impl Dial {
         if !self.running {
             return out;
         }
-        let dt =
-            self.last.map_or(1.0 / 60.0, |last| now.duration_since(last).as_secs_f64().min(0.05));
+        let dt = self
+            .last
+            .map_or(0.0, |last| now.saturating_duration_since(last).as_secs_f64().min(0.05));
         self.last = Some(now);
         let mut busy = false;
         let (p, opening) = self.opening.step(self.open, dt);
@@ -491,6 +514,40 @@ mod tests {
         dial.show(false, false);
         run_out(&mut dial, 600);
         assert_eq!(dial.p, 0.0);
+    }
+
+    #[test]
+    fn first_step_uses_the_actual_interval_even_on_fast_displays() {
+        for hz in [60, 90, 120, 144, 165, 240] {
+            let mut dial = Dial::default();
+            dial.show(true, false);
+            let start = dial.last.expect("start of press");
+            let dt = Duration::from_secs_f64(1.0 / f64::from(hz));
+            dial.frame(start + dt);
+            let expected = Opening::after(true, dt.as_secs_f64() * 1000.0);
+            assert!((dial.p - expected).abs() < 0.00001);
+            dial.frame(start + dt * 2);
+            assert!(dial.p > expected);
+        }
+    }
+
+    #[test]
+    fn reducing_motion_midway_keeps_the_grip_and_stops_a_throw() {
+        let mut dial = at(1430.0);
+        dial.moving = Moving::Hand;
+        dial.way = 1430.0;
+        dial.aim = 1450.0;
+        dial.run();
+        assert_eq!(dial.finish_motion(), Effects::default());
+        assert_eq!(dial.hand, Some(10.0));
+        assert_eq!(dial.moving, Moving::Hand);
+        assert_eq!(dial.let_go(true).hold, Some(10.0));
+        dial.moving = Moving::Coast;
+        dial.speed = 600.0;
+        dial.run();
+        assert_eq!(dial.finish_motion().hold, Some(10.0));
+        assert!(!dial.running());
+        assert_eq!(dial.speed, 0.0);
     }
 
     #[test]

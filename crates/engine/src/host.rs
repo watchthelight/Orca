@@ -85,6 +85,7 @@ struct Asking {
 }
 
 struct Host {
+    utc: crate::utc::Reference,
     core: Core,
     side: HostSide,
     entrance: Arc<dyn Entrance>,
@@ -124,6 +125,7 @@ pub(crate) async fn run(
     let accepting = tokio::spawn(accept(Arc::clone(&entrance), door_tx.clone()));
     let noticing = tokio::spawn(notices(entrance.notices(), door_tx.clone()));
     let mut host = Host {
+        utc: Default::default(),
         core,
         side,
         entrance,
@@ -331,6 +333,11 @@ impl Host {
             chat: session.chat().to_vec(),
             adverts: session.adverts(),
             can_ask: true,
+            can_balance: true,
+            voices: Some(session.voices().clone()),
+            voice_delay_ms: self.side.follower().voice_delay_ms(),
+            voice_synced: self.side.voice_synced(now),
+            voice_complete: self.side.voice_complete(now),
             who_has: crate::asked::WhoHas::of(session.asks(), ParticipantId::HOST),
             can_offer: if over.is_some() || !session.anyone_here() {
                 CanOffer::No
@@ -350,6 +357,7 @@ impl Host {
             queue: Some(session.queue()),
             // The host's queue is the Pod's queue: nothing waits for an answer.
             unanswered: 0,
+            reordered: session.reordered(),
             timeline: session.timeline(),
             position_ms: session.position(now),
             readiness: session.readiness(),
@@ -465,6 +473,16 @@ impl Host {
     fn second(&mut self) {
         let now = self.core.now();
         let session = self.side.session();
+        let participants = &session.voices().seats;
+        let enabled = self.core.profile.provider != orca_protocol::ProviderKind::Simulated
+            && participants.iter().any(|s| s.who == ParticipantId::HOST)
+            && participants.iter().any(|s| {
+                s.who.is_guest()
+                    && session.minor(s.who).is_some_and(|m| m >= orca_protocol::MINOR_UTC)
+            });
+        let anchor = self.utc.update(self.core.clock, enabled);
+        self.side.set_utc(anchor);
+        let session = self.side.session();
         // The inspector shows the first guest who is connected.
         let shown = self.lines.keys().next().copied();
         let numbers = Numbers {
@@ -472,6 +490,7 @@ impl Host {
             protocol_minor: shown.and_then(|who| session.minor(who)),
             path: shown.and_then(|who| self.lines.get(&who)).map(|line| line.link().path().into()),
             clock: None,
+            utc_checked: anchor.is_some(),
             pings: None,
             status: self.side.status(now),
             theirs: shown.and_then(|who| session.status_of(who)).copied(),
@@ -825,7 +844,7 @@ impl Host {
         result.map(|_| ()).map_err(Refusal::rejected)
     }
 
-    fn request(&mut self, Request { command, reply }: Request) {
+    fn request(&mut self, Request { command, reply, addition }: Request) {
         let now = self.core.now();
         let Some((command, reply)) = self.core.shared(command, reply) else { return };
         let result = match command {
@@ -835,7 +854,7 @@ impl Host {
                     .into_iter()
                     .enumerate()
                     .map(|(at, track)| NewItem {
-                        id: ItemId::random(),
+                        id: addition.unwrap_or_else(ItemId::random),
                         track,
                         note: if at == 0 { note.clone() } else { None },
                     })
@@ -849,6 +868,23 @@ impl Host {
                 let n = self.core.library.asked.next();
                 self.act(now, Action::Ask { n, tracks })
             }
+            Command::VoiceOutput {
+                singer_ms,
+                listener_ms,
+                ping_ms,
+                buffer_ms,
+                singer_ready,
+                listener_ready,
+            } => {
+                self.side.set_voice_output(now, singer_ms, listener_ms);
+                self.side.voice_scan(ping_ms, singer_ready, listener_ready);
+                self.side.set_voice_buffer(buffer_ms);
+                Ok(())
+            }
+            Command::Voice { mode, ping_ms, buffer_ms } => {
+                self.side.set_voice_buffer(buffer_ms);
+                self.act(now, Action::Voice { mode, ping_ms })
+            }
             Command::Chat { text } => {
                 let (result, effects) = self.side.say(now, text.trim().to_owned());
                 self.carry(now, effects);
@@ -858,6 +894,7 @@ impl Host {
             Command::Remove { item } => self.act(now, Action::Remove { item }),
             Command::Clear => self.act(now, Action::Clear),
             Command::Shuffle => self.act(now, Action::Shuffle),
+            Command::Balance => self.act(now, Action::Balance),
             Command::Repeat { mode } => self.act(now, Action::Repeat { mode }),
             Command::Play => self.act(now, Action::Play),
             Command::Pause => self.act(now, Action::Pause),

@@ -70,13 +70,14 @@ pub fn install() {
             .map(|text| (*text).to_owned())
             .or_else(|| info.payload().downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "(no message)".to_owned());
-        let _ = writeln!(text, "message: {}", scrub(&message));
+        let _ = writeln!(text, "message: {message}");
         let _ = writeln!(text, "stack:");
         let stack = std::backtrace::Backtrace::force_capture().to_string();
         for line in stack.lines().take(STACK_LINES) {
-            let _ = writeln!(text, "{}", scrub(line));
+            let _ = writeln!(text, "{line}");
         }
-        let _ = std::fs::write(folder.join(format!("crash-{when}.txt")), &text);
+        // Thread names and source locations can carry private data too.
+        let _ = std::fs::write(folder.join(format!("crash-{when}.txt")), scrub(&text));
         log::error!(target: "orca::crash", "panic: {}", scrub(&message));
         log::logger().flush();
         previous(info);

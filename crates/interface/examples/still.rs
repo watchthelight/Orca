@@ -161,6 +161,11 @@ fn main() -> ExitCode {
         held.iter().find(|(held, _)| *held == key).map_or(0.0, |(_, at)| at.clamp(0.0, max))
     });
     let (w, h) = ((width * scale).round() as i32, (height * scale).round() as i32);
+    let samples = value("--samples")
+        .or_else(|| std::env::var("ORCA_STILL_SAMPLES").ok())
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(4);
+    tree.set_samples(samples);
     let draw = |canvas: &sk::Canvas| {
         canvas.scale((scale, scale));
         tree.paint(canvas)
@@ -186,10 +191,6 @@ fn main() -> ExitCode {
         };
         eprintln!("card: {}", card.name);
         let mut failed = None;
-        let samples = value("--samples")
-            .or_else(|| std::env::var("ORCA_STILL_SAMPLES").ok())
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(4);
         // `--bench <n>` times n more pictures of the state and prints the median and the
         // fastest, in milliseconds: the cost of drawing it once, readback included.
         if let Some(runs) = value("--bench").and_then(|v| v.parse::<usize>().ok()) {

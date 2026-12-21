@@ -1,9 +1,8 @@
 // <wtl> project: orca | file: crates/engine/tests/pod.rs | author: watchthelight </wtl>
 //! Two engines in one process: a host and a guest with simulated players and catalogs, joined
-//! by a link in memory, on tokio's paused clock.
-//!
-//! Nothing here touches a real player, a real catalog or a real network. What these tests show
-//! is "Passed simulation" and nothing more.
+//! by a link in memory on tokio's paused clock, except the admission loopback test.
+//! That test uses real endpoints on this machine with relays disabled. No test touches
+//! a real player or a real catalog.
 
 use std::{sync::Arc, time::Duration};
 
@@ -168,6 +167,86 @@ async fn open_pod(
 }
 
 #[tokio::test(start_paused = true)]
+async fn admission_switch_controls_links_and_codes_in_the_same_pod() {
+    check_admission_switch(None).await;
+}
+
+#[tokio::test]
+async fn admission_switch_on_loopback() {
+    use orca_transport::{Config, PodListener, Relays};
+    let config = Config { relays: Relays::Disabled, relay_only: false };
+    let listener = Arc::new(PodListener::bind(&config).await.expect("listener"));
+    timeout(Duration::from_secs(40), check_admission_switch(Some((config, listener))))
+        .await
+        .expect("four local joins");
+}
+
+async fn check_admission_switch(
+    local: Option<(orca_transport::Config, Arc<orca_transport::PodListener>)>,
+) {
+    let net = net();
+    let player = SimPlayer::new(SimConfig::default());
+    let mut setup = host_setup(&net, &player, Resolver::new(catalog()));
+    setup.confirm_everyone = true;
+    if let Some((_, listener)) = &local {
+        setup.entrance = listener.clone();
+    }
+    let host = Pod::host(setup).expect("host");
+    let mut hosts = host.view();
+    for (i, (on, code)) in
+        [(false, true), (false, false), (true, false), (true, true)].into_iter().enumerate()
+    {
+        host.command(Command::ConfirmEveryone { on }).await.expect("host switch");
+        let ready = see(&mut hosts, "host choice and fresh invitations", |v| {
+            v.state.confirm_everyone == on
+                && v.state.guests.is_empty()
+                && v.state.invitation.as_ref().is_some_and(|i| i.code.is_some() && i.link.is_some())
+        })
+        .await;
+        let invite = ready.state.invitation.expect("invitation");
+        let address = if code { invite.code } else { invite.link }.expect("address");
+        let player = SimPlayer::new(SimConfig::default());
+        let mut setup = guest_setup(&net, &player, Resolver::new(catalog()));
+        setup.dialer = if let Some((config, listener)) = &local {
+            let endpoint = orca_transport::GuestEndpoint::bind(config).await.expect("guest");
+            endpoint.add_addresses(listener.key(), listener.direct_addrs());
+            if code {
+                let (key, addresses) = listener.doorbell_addrs().expect("doorbell");
+                endpoint.add_addresses(key, addresses);
+            }
+            Arc::new(endpoint)
+        } else {
+            Arc::new(net.dialer([0x60 + i as u8; 32]))
+        };
+        let guest = Pod::join(setup, Invitation::parse(&address).expect("valid")).expect("dial");
+        let mut guests = guest.view();
+        let result = see(&mut guests, "first admission decision", |v| {
+            matches!(v.state.stage, Stage::Waiting | Stage::Open)
+        })
+        .await;
+        assert_eq!(result.state.stage == Stage::Waiting, on, "code={code}");
+        let decision = see(&mut hosts, "host decision", |v| {
+            v.state.asking.is_some() || !v.state.guests.is_empty()
+        })
+        .await;
+        assert_eq!(decision.state.asking.is_some(), on);
+        if on {
+            host.command(Command::Answer { admit: true }).await.expect("admit");
+            see(&mut guests, "guest admitted", |v| v.state.stage == Stage::Open).await;
+        }
+        assert_eq!(
+            guest.command(Command::ConfirmEveryone { on: !on }).await,
+            Err(Refusal::HostOnly)
+        );
+        assert_eq!(hosts.borrow().state.confirm_everyone, on);
+        guest.command(Command::Leave).await.expect("leave");
+        guest.ended().await;
+    }
+    host.command(Command::Leave).await.expect("end");
+    host.ended().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_pod_from_its_code_to_its_end() {
     let net = net();
     let tracks = catalog();
@@ -182,8 +261,10 @@ async fn a_pod_from_its_code_to_its_end() {
         ..SimConfig::default()
     });
 
-    // Create a Pod. A link and a code are open without asking.
-    let host = Pod::host(host_setup(&net, &host_player, Resolver::new(catalog()))).expect("host");
+    // The host wants to approve each guest.
+    let mut setup = host_setup(&net, &host_player, Resolver::new(catalog()));
+    setup.confirm_everyone = true;
+    let host = Pod::host(setup).expect("host");
     let mut host_view = host.view();
     let invited = see(&mut host_view, "a code", |view| {
         view.state.invitation.as_ref().is_some_and(|invitation| invitation.code.is_some())
@@ -312,6 +393,117 @@ async fn a_link_needs_no_answer_and_the_end_reaches_the_guest() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn two_clocks_recover_after_seeking_with_jitter_and_datagram_loss() {
+    let path = Direction {
+        delay: Duration::from_millis(55),
+        jitter: Duration::from_millis(25),
+        loss: 0.15,
+        ..Direction::default()
+    };
+    let net = MemoryNet::new(Conditions {
+        host_to_guest: path,
+        guest_to_host: path,
+        ..Conditions::default()
+    });
+    let a = SimPlayer::default();
+    let b = SimPlayer::new(SimConfig {
+        start_latency: Duration::from_millis(300),
+        load_time: Duration::from_millis(900),
+        rate_error_ppm: 1500,
+        seed: 2,
+        ..SimConfig::default()
+    });
+    let (host, guest) = open_pod(&net, &a, &b, Resolver::new(catalog())).await;
+    let (mut hosts, mut guests) = (host.view(), guest.view());
+    host.append(track(&catalog(), "night-drive").await).await.expect("queued");
+    see(&mut guests, "start", |v| playing(v, "Night drive")).await;
+    sleep(Duration::from_secs(2)).await;
+    let start = apart(&a, &b);
+    sleep(Duration::from_secs(8)).await;
+    let settled = apart(&a, &b);
+    guest.command(Command::Pause).await.expect("pause");
+    see(&mut hosts, "paused", |v| v.state.playback.timeline.state == PlayState::Paused).await;
+    sleep(Duration::from_secs(2)).await;
+    assert!(!a.is_sounding() && !b.is_sounding());
+    let paused = apart(&a, &b);
+    host.command(Command::Play).await.expect("resume");
+    see(&mut guests, "resumed", |v| playing(v, "Night drive")).await;
+    sleep(Duration::from_secs(4)).await;
+    guest.command(Command::Seek { position_ms: 90_000 }).await.expect("seek");
+    sleep(Duration::from_secs(6)).await;
+    let after_seek = apart(&a, &b);
+    for player in [&a, &b] {
+        assert!((94_000.0..98_000.0).contains(&player.audible_position_ms().expect("position")));
+    }
+    let mut worst = 0.0f64;
+    let before = guest.telemetry().borrow().mine.corrections;
+    for _ in 0..480 {
+        sleep(Duration::from_millis(250)).await;
+        worst = worst.max(apart(&a, &b));
+    }
+    let corrections = guest.telemetry().borrow().mine.corrections - before;
+    let end = apart(&a, &b);
+    println!(
+        "Simulated gaps in ms: start {start:.1}, settled {settled:.1}, pause {paused:.1}, seek {after_seek:.1}, worst after seek {worst:.1}, end {end:.1}, corrections {corrections}"
+    );
+    assert!(corrections > 0);
+    assert!(
+        start < 300.0 && settled < 150.0 && paused < 150.0 && after_seek < 150.0 && worst < 150.0
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn replaced_cancelled_and_expired_invitations_never_seat_a_guest() {
+    for action in ["replace", "cancel", "expire"] {
+        let net = net();
+        let (a, b) = (SimPlayer::default(), SimPlayer::default());
+        let mut setup = host_setup(&net, &a, Resolver::new(catalog()));
+        setup.code_lifetime = Duration::from_secs(5);
+        let host = Pod::host(setup).expect("host");
+        let mut hosts = host.view();
+        let ready = see(&mut hosts, "link and code", |v| {
+            v.state.invitation.as_ref().is_some_and(|i| i.link.is_some() && i.code.is_some())
+        })
+        .await;
+        let invite = ready.state.invitation.expect("invitation");
+        let code = invite.code.expect("code");
+        let link = invite.link.expect("link");
+        let mut attempts = vec![Invitation::Code(Code::parse(&code).expect("parse code"))];
+        if action == "expire" {
+            sleep(Duration::from_secs(6)).await;
+        } else {
+            attempts.push(Invitation::parse(&link).expect("parse link"));
+            if action == "replace" {
+                host.command(Command::NewLink).await.expect("new link");
+                host.command(Command::NewCode).await.expect("new code");
+            } else {
+                host.command(Command::CancelInvitations).await.expect("cancel");
+            }
+        }
+        see(&mut hosts, "old invitations gone", |v| {
+            v.state.invitation.as_ref().is_none_or(|i| {
+                i.code.as_ref() != Some(&code)
+                    && (action == "expire" || i.link.as_ref() != Some(&link))
+            })
+        })
+        .await;
+        for invitation in attempts {
+            let guest = Pod::join(guest_setup(&net, &b, Resolver::new(catalog())), invitation)
+                .expect("guest");
+            let mut guests = guest.view();
+            let ended = see(&mut guests, "old invitation refused", |v| {
+                assert!(!matches!(v.state.stage, Stage::Waiting | Stage::Open), "{action}");
+                v.state.over.is_some()
+            })
+            .await;
+            assert_eq!(ended.state.stage, Stage::Over);
+            assert!(hosts.borrow().state.guests.is_empty());
+            assert!(hosts.borrow().state.asking.is_none());
+        }
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_code_nobody_gave_out_reaches_no_pod() {
     let net = net();
     let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
@@ -329,6 +521,53 @@ async fn a_code_nobody_gave_out_reaches_no_pod() {
     assert_eq!(view.state.stage, Stage::Over);
     assert!(matches!(view.state.over, Some(Over::Unreachable { .. })), "{:?}", view.state.over);
     assert!(host.view().borrow().state.guests.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_verified_manual_choice_survives_a_restart_until_the_match_file_is_cleared() {
+    let path =
+        std::env::temp_dir().join(format!("orca-choice-{}.json", orca_protocol::ItemId::random()));
+    let mut wanted = track(&catalog(), "blue-hour").await;
+    wanted.refs = vec![ProviderRef { provider: ProviderKind::Tidal, id: "4711".into() }];
+    for round in 0..3 {
+        let net = net();
+        let (a, b) = (SimPlayer::default(), SimPlayer::default());
+        let resolver = Resolver::new(catalog()).with_cache_file(&path);
+        let (host, guest) = open_pod(&net, &a, &b, resolver).await;
+        let mut view = guest.view();
+        let item = host.append(wanted.clone()).await.expect("add");
+        let ready = |v: &PodView| {
+            v.state
+                .queue
+                .current
+                .as_ref()
+                .is_some_and(|i| i.id == item && i.mine.lookup == Lookup::Ready)
+        };
+        let shown = see(&mut view, "track resolved", ready).await;
+        let mine = shown.state.queue.current.expect("current").mine;
+        if round == 1 {
+            assert_eq!(mine.id.as_deref(), Some("weightless"));
+            assert!(mine.by_hand);
+            std::fs::remove_file(&path).expect("clear");
+        } else {
+            assert_eq!(mine.id.as_deref(), Some("blue-hour"));
+            assert!(!mine.by_hand);
+        }
+        if round == 0 {
+            let link = ProviderRef { provider: ProviderKind::Simulated, id: "weightless".into() };
+            guest.command(Command::Attach { item, link }).await.expect("choose");
+            see(&mut view, "chosen track", |v| {
+                v.state
+                    .queue
+                    .current
+                    .as_ref()
+                    .is_some_and(|i| i.mine.by_hand && i.mine.id.as_deref() == Some("weightless"))
+            })
+            .await;
+        }
+        guest.command(Command::Leave).await.expect("leave");
+    }
+    std::fs::remove_file(path).expect("remove fixture");
 }
 
 #[tokio::test(start_paused = true)]
@@ -627,14 +866,14 @@ async fn eight_people_hold_one_queue_in_time_and_a_free_seat_opens_again() {
     assert_eq!(closed.state.guests.len(), 7);
 
     // The last guest adds a track. It plays on all eight players, close together, for a minute.
-    let one = vec![track(&tracks, "blue-hour").await];
     let last = guests.last().expect("a last guest");
-    last.command(Command::Add { tracks: one, place: Place::End, note: None }).await.expect("added");
+    let added = last.append(track(&tracks, "blue-hour").await).await.expect("added");
     see(&mut host_view, "the host playing", |view| playing(view, "Blue hour")).await;
     for guest in &guests {
         let mut view = guest.view();
         let shown = see(&mut view, "a guest playing", |view| playing(view, "Blue hour")).await;
         let current = shown.state.queue.current.expect("a current item");
+        assert_eq!(current.id, added);
         assert_eq!(current.added_by, ParticipantId::GUESTS[6]);
     }
     let mut widest = 0.0f64;
@@ -800,6 +1039,84 @@ async fn a_note_travels_with_its_track_and_reactions_reach_both_sides() {
     assert!(matches!(refused, Err(Refusal::Invalid { .. })), "{refused:?}");
 }
 
+#[tokio::test(start_paused = true)]
+async fn discord_resync_keeps_each_players_manual_offset() {
+    use orca_protocol::VoiceMode::{Listen, Sing};
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
+    let voice = |mode| Command::Voice { mode: Some(mode), ping_ms: None, buffer_ms: None };
+    host.command(voice(Sing)).await.expect("singer");
+    guest.command(voice(Listen)).await.expect("listener");
+    for (side, offset_ms) in [(&host, -35), (&guest, 50)] {
+        let tuning = Tuning { offset_ms, ..Tuning::PRECISION };
+        side.command(Command::Tuning { tuning }).await.expect("tuning");
+        side.command(Command::Resync).await.expect("resync");
+    }
+    for (singer, listener) in [(&host, &guest), (&guest, &host)] {
+        listener.command(voice(Listen)).await.expect("listen");
+        singer.command(voice(Sing)).await.expect("sing");
+        listener.command(Command::Resync).await.expect("resync again");
+        sleep(Duration::from_secs(3)).await;
+        assert_eq!(host.telemetry().borrow().tuning.offset_ms, -35);
+        assert_eq!(guest.telemetry().borrow().tuning.offset_ms, 50);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn discord_turns_and_local_music_delay_follow_both_ends() {
+    use orca_protocol::VoiceMode::*;
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let tracks = catalog();
+    let (host, guest) =
+        open_pod(&net, &host_player, &guest_player, Resolver::new(tracks.clone())).await;
+    let (mut h, mut g) = (host.view(), guest.view());
+    let voice = |mode| Command::Voice { mode: Some(mode), ping_ms: Some(30), buffer_ms: Some(40) };
+    let singers = |v: &PodView| {
+        let turns = v.state.voices.as_ref().expect("supported");
+        turns.seats.iter().take(turns.active.into()).map(|s| s.who).collect::<Vec<_>>()
+    };
+    let (a, b) = tokio::join!(host.command(voice(Sing)), guest.command(voice(Sing)));
+    a.expect("host chooses");
+    b.expect("guest chooses");
+    let both =
+        |v: &PodView| v.state.voices.as_ref().is_some_and(|s| s.seats.len() == 2 && s.active == 1);
+    see(&mut h, "two choices", both).await;
+    see(&mut g, "same choices", both).await;
+    let first = singers(&h.borrow())[0];
+    assert_eq!(singers(&g.borrow()), [first]);
+    let next =
+        if first == ParticipantId::HOST { ParticipantId::GUEST } else { ParticipantId::HOST };
+    let items = vec![track(&tracks, "weightless").await, track(&tracks, "weightless").await];
+    host.command(Command::Add { tracks: items, place: Place::End, note: None })
+        .await
+        .expect("tracks");
+    see(&mut g, "start preserves turn", |v| {
+        v.state.queue.current.is_some() && singers(v) == [first]
+    })
+    .await;
+    host.command(Command::Next).await.expect("next track");
+    see(&mut h, "next singer", |v| singers(v) == [next]).await;
+    see(&mut g, "same turn", |v| singers(v) == [next]).await;
+    guest.command(voice(Duet)).await.expect("legacy request");
+    see(&mut h, "legacy choice listens", |v| {
+        v.state.voices.as_ref().is_some_and(|s| {
+            s.active == 1
+                && s.seats
+                    .iter()
+                    .any(|seat| seat.who == ParticipantId::GUEST && seat.mode == Listen)
+        })
+    })
+    .await;
+    host.command(voice(Listen)).await.expect("steps down");
+    see(&mut h, "no singer", |v| singers(v).is_empty()).await;
+    host.command(voice(Sing)).await.expect("solo");
+    see(&mut g, "local playout delay", |v| v.state.voice_delay_ms == 110).await;
+    guest.command(voice(Off)).await.expect("stop");
+    see(&mut g, "baseline restored", |v| v.state.voice_delay_ms == 0).await;
+}
+
 /// The Pod's chat (minor 4, Orca 2.1): what the host and the guest say reaches both sides in
 /// order, a guest may chat whatever the host's locks say, and a line over 500 characters is
 /// refused.
@@ -896,6 +1213,210 @@ async fn a_question_about_tracks_is_answered_from_every_catalog() {
         Some(vec![(ParticipantId::HOST, vec![Matched]), (ParticipantId::GUEST, vec![Pending])]);
     see(&mut host_view, "an answer that says not known", |view| answers(view) == unknown).await;
     drop(guest);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_offer_expires_and_an_edit_in_flight_reaches_the_new_host() {
+    let net = net();
+    let (a, b) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &a, &b, Resolver::new(catalog())).await;
+    let (mut hosts, mut guests) = (host.view(), guest.view());
+    let current = host.append(track(&catalog(), "blue-hour").await).await.expect("first");
+    see(&mut guests, "playing", |v| playing(v, "Blue hour")).await;
+    let offer = || Command::OfferHost { to: Some(ParticipantId::GUEST) };
+    host.command(offer()).await.expect("offer");
+    see(&mut guests, "offered", |v| v.state.offer.is_some()).await;
+    net.set_reachable(false);
+    net.last_link().expect("link").lose();
+    see(&mut guests, "away", |v| v.state.stage == Stage::Away).await;
+    see(&mut hosts, "offer cancelled", |v| {
+        v.state.offer.is_none()
+            && v.state.offer_past.as_ref().is_some_and(|o| o.outcome == OfferOutcome::Left)
+    })
+    .await;
+    net.set_reachable(true);
+    see(&mut guests, "back", |v| v.state.stage == Stage::Open && v.state.offer.is_none()).await;
+    assert_eq!(guest.command(Command::AnswerOffer { accept: true }).await, Err(Refusal::NoOffer));
+    host.command(offer()).await.expect("offer again");
+    see(&mut guests, "offered again", |v| v.state.offer.is_some()).await;
+    let song = track(&catalog(), "weightless").await;
+    let (addition, accepted) =
+        tokio::join!(guest.append(song), guest.command(Command::AnswerOffer { accept: true }));
+    let added = addition.expect("edit");
+    accepted.expect("handoff");
+    for (view, role) in [(&mut hosts, Role::Guest), (&mut guests, Role::Host)] {
+        let after = see(view, "both seats after handoff", |v| {
+            v.state.role == role
+                && v.state.stage == Stage::Open
+                && v.state.queue.unanswered == 0
+                && v.state.guests.len() == 1
+                && v.state.guests[0].presence == Presence::Here
+        })
+        .await;
+        let queue = after.state.queue;
+        assert_eq!(queue.current.expect("current").id, current);
+        assert_eq!(queue.upcoming.len(), 1);
+        assert_eq!(queue.upcoming[0].id, added);
+        assert_eq!(queue.upcoming[0].added_by, ParticipantId::HOST);
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn concurrent_queue_changes_converge_and_survive_reconnection() {
+    let net = net();
+    let (a, b) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &a, &b, Resolver::new(catalog())).await;
+    let (mut hosts, mut guests) = (host.view(), guest.view());
+    let song = track(&catalog(), "night-drive").await;
+    let current = host.append(song.clone()).await.expect("current");
+    let gone = host.append(song.clone()).await.expect("remove this");
+    let kept = guest.append(song.clone()).await.expect("keep this");
+    let moved = host.append(song.clone()).await.expect("move this");
+    see(&mut guests, "initial queue", |v| {
+        v.state.queue.upcoming.len() == 3 && v.state.queue.unanswered == 0
+    })
+    .await;
+    let (added_a, added_b, movement, removal) = tokio::join!(
+        host.append(song.clone()),
+        guest.append(song.clone()),
+        host.command(Command::Move { item: moved, place: Place::Next }),
+        guest.command(Command::Remove { item: gone })
+    );
+    movement.expect("move");
+    removal.expect("remove");
+    let added_a = added_a.expect("added by host");
+    let added_b = added_b.expect("added by guest");
+    let (shuffle, balance) =
+        tokio::join!(host.command(Command::Shuffle), guest.command(Command::Balance));
+    shuffle.expect("shuffle");
+    balance.expect("balance");
+    let order = |v: &PodView| v.state.queue.upcoming.iter().map(|item| item.id).collect::<Vec<_>>();
+    let final_host =
+        see(&mut hosts, "edits committed", |v| v.state.queue.upcoming.len() == 4).await;
+    let ids = order(&final_host);
+    for expected in [kept, moved, added_a, added_b] {
+        assert!(ids.contains(&expected));
+    }
+    let agreed = |v: &PodView| {
+        v.state.stage == Stage::Open
+            && v.state.queue.unanswered == 0
+            && v.state.queue.rev == final_host.state.queue.rev
+            && order(v) == ids
+            && v.state.queue.current.as_ref().is_some_and(|i| i.id == current)
+    };
+    see(&mut guests, "same item IDs", agreed).await;
+    net.last_link().expect("link").lose();
+    see(&mut guests, "dropped", |v| v.state.stage == Stage::Away).await;
+    see(&mut guests, "same order after reconnect", agreed).await;
+    assert!(agreed(&hosts.borrow()));
+    assert_eq!(hosts.borrow().state.guests.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn appended_copies_keep_their_ids_and_owners_across_a_lost_link_and_a_lock() {
+    let net = net();
+    let (a, b) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &a, &b, Resolver::new(catalog())).await;
+    let (mut hosts, mut guests) = (host.view(), guest.view());
+    let song = track(&catalog(), "blue-hour").await;
+    let first = host.append(song.clone()).await.expect("host copy");
+    see(&mut guests, "the host copy", |v| playing(v, "Blue hour")).await;
+    let second = guest.append(song.clone()).await.expect("guest copy");
+    assert_ne!(first, second);
+    let copies = |v: &PodView| {
+        let q = &v.state.queue;
+        q.current.iter().chain(&q.upcoming).map(|item| (item.id, item.added_by)).collect::<Vec<_>>()
+    };
+    let pair = [(first, ParticipantId::HOST), (second, ParticipantId::GUEST)];
+    see(&mut hosts, "the guest copy at the host", |v| copies(v) == pair).await;
+    see(&mut guests, "confirmed copies", |v| v.state.queue.unanswered == 0 && copies(v) == pair)
+        .await;
+    net.set_reachable(false);
+    net.last_link().expect("link").lose();
+    see(&mut guests, "guest away", |v| v.state.stage == Stage::Away).await;
+    let permissions = Permissions { queue: false, playback: true };
+    host.command(Command::Permissions { permissions }).await.expect("lock");
+    let third = host.append(song.clone()).await.expect("host can still add");
+    net.set_reachable(true);
+    let back = see(&mut guests, "the locked queue on return", |v| {
+        v.state.stage == Stage::Open
+            && !v.state.permissions.queue
+            && v.state.queue.upcoming.len() == 2
+    })
+    .await;
+    assert_eq!(copies(&back), [pair[0], pair[1], (third, ParticipantId::HOST)]);
+    let refused = guest.append(song).await;
+    assert!(
+        matches!(refused, Err(Refusal::Rejected { reason: RejectReason::NotAllowed })),
+        "{refused:?}"
+    );
+    assert_eq!(copies(&hosts.borrow()), copies(&guests.borrow()));
+}
+
+/// Balance (minor 9, docs/decisions/0028-queue-balance.md): either side asks, the host works the
+/// order out from its own queue, and both sides show the same turns. Balanced already is no
+/// error and moves nothing, and a locked queue refuses the guest.
+#[tokio::test(start_paused = true)]
+async fn the_queue_is_balanced_by_the_host_and_both_sides_show_the_same_turns() {
+    let net = net();
+    let (host_player, guest_player) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &host_player, &guest_player, Resolver::new(catalog())).await;
+    let (mut host_view, mut guest_view) = (host.view(), guest.view());
+    assert!(host_view.borrow().state.can_balance && guest_view.borrow().state.can_balance);
+    let tracks = catalog();
+    let one = vec![track(&tracks, "blue-hour").await];
+    host.command(Command::Add { tracks: one, place: Place::End, note: None }).await.expect("added");
+    see(&mut guest_view, "the first track playing", |view| playing(view, "Blue hour")).await;
+
+    // The host adds two, then the guest adds two: upcoming is host, host, guest, guest.
+    let pair =
+        || async { vec![track(&tracks, "weightless").await, track(&tracks, "night-drive").await] };
+    host.command(Command::Add { tracks: pair().await, place: Place::End, note: None })
+        .await
+        .expect("added");
+    see(&mut guest_view, "the host's two", |view| view.state.queue.upcoming.len() == 2).await;
+    guest
+        .command(Command::Add { tracks: pair().await, place: Place::End, note: None })
+        .await
+        .expect("added");
+    let by = |view: &PodView| -> Vec<ParticipantId> {
+        view.state.queue.upcoming.iter().map(|item| item.added_by).collect()
+    };
+    let (h, g) = (ParticipantId::HOST, ParticipantId::GUEST);
+    see(&mut host_view, "four upcoming", |view| by(view) == [h, h, g, g]).await;
+    see(&mut guest_view, "four upcoming", |view| by(view) == [h, h, g, g]).await;
+    let first = host_view.borrow().state.queue.upcoming[0].id;
+
+    guest.command(Command::Balance).await.expect("the guest asks");
+    let hosts = see(&mut host_view, "turns at the host", |view| by(view) == [h, g, h, g]).await;
+    let guests = see(&mut guest_view, "turns at the guest", |view| by(view) == [h, g, h, g]).await;
+    // Both show the same rows in the same order, and the track that was next still is.
+    let ids = |view: &PodView| -> Vec<_> {
+        view.state.queue.upcoming.iter().map(|item| item.id).collect()
+    };
+    assert_eq!(ids(&hosts), ids(&guests));
+    // Both sides heard who pressed it, from the host's event.
+    assert_eq!(hosts.state.queue.reordered_by, Some(g));
+    assert_eq!(guests.state.queue.reordered_by, Some(g));
+    assert_eq!(hosts.state.queue.upcoming[0].id, first);
+
+    // Balanced already: nothing is refused and nothing moves.
+    let rev = host_view.borrow().state.queue.rev;
+    host.command(Command::Balance).await.expect("a no-op is not an error");
+    guest.command(Command::Balance).await.expect("a no-op is not an error");
+    sleep(Duration::from_secs(1)).await;
+    assert_eq!(host_view.borrow().state.queue.rev, rev);
+    assert_eq!(guest_view.borrow().state.queue.rev, rev);
+
+    // A lock stops the guest, not the host.
+    let listen_only = Permissions { queue: false, playback: true };
+    host.command(Command::Permissions { permissions: listen_only }).await.expect("permissions");
+    see(&mut guest_view, "the lock", |view| view.state.permissions == listen_only).await;
+    let refused = guest.command(Command::Balance).await;
+    assert!(
+        matches!(refused, Err(Refusal::Rejected { reason: RejectReason::NotAllowed })),
+        "{refused:?}"
+    );
 }
 
 /// The host hands the Pod to a guest (minor 8, docs/decisions/0024-handing-the-pod-to-a-guest.md).
@@ -1035,6 +1556,7 @@ async fn the_host_hands_the_pod_to_a_guest_who_says_yes() {
         (sam, bash, ren)
     };
     let ((sam_now, bash_now, ren_now), ()) = tokio::join!(moved, watch_players);
+    assert!(sam_now.state.confirm_everyone, "a new host starts with approval on");
 
     // The seats: Sam in the host's, Bash where Sam sat, Ren where Ren sat.
     assert_eq!(bash_now.state.you, bash_seat);

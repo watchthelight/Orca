@@ -1,6 +1,6 @@
 // <wtl> project: orca | file: scripts/probes/embedded-scripts.mjs | author: watchthelight </wtl>
 // Reads a built Orca program and checks the player scripts that are embedded in it: that all
-// seventeen are there, and that each is one expression Orca's call can be built around
+// the scripts are there, and that each is one expression Orca's call can be built around
 // (`(<script>)(arguments)`, crates/players/src/attach/mod.rs). Every release from 1.5.5 to 1.8.0
 // shipped scripts that were several statements, and nothing looked at the program that was
 // built. The release workflow runs this on the program before it is signed.
@@ -11,7 +11,7 @@
 // scripts/obfuscate.mjs writes. It prints counts and verdicts and never the text of a script:
 // the scripts are the closed part of Orca. Evaluating a script makes its function and does not
 // call it, so nothing of a player is touched. Exits with 1 when anything is off.
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -20,7 +20,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.join(here, "..", "..", "apps", "desktop", "package.json"));
 const acorn = require("acorn");
 
-const EXPECTED = 17;
+const attach = path.resolve(here, "../../crates/players/src/attach");
+const EXPECTED = readdirSync(attach).filter((name) => name.endsWith(".js")).length;
+if (!EXPECTED) throw new Error("no player scripts to check");
 const OPEN = "(()=>{";
 const CLOSE = ";return orcaAttachEntry;})()";
 

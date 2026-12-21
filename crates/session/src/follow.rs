@@ -292,6 +292,8 @@ struct Busy {
 #[derive(Clone, Debug)]
 pub struct Follower {
     tuning: Tuning,
+    voice_delay_ms: u16,
+    voice_adjusted_at: Option<u64>,
     controller: Controller,
     following: bool,
     /// Host time minus local time, and whether it can be relied on.
@@ -378,6 +380,8 @@ impl Follower {
         let tuning = tuning.clamped();
         Self {
             tuning,
+            voice_delay_ms: 0,
+            voice_adjusted_at: None,
             controller: Controller::new(tuning),
             following: true,
             clock: None,
@@ -437,9 +441,60 @@ impl Follower {
     // What comes in
     // -----------------------------------------------------------------------------------------
 
+    /// An additional local offset for Discord. Do not chase ordinary ping jitter.
+    pub(crate) fn set_voice_delay(&mut self, now: u64, delay: u16) {
+        if self.voice_delay_ms == delay {
+            return;
+        }
+        // Changing roles is immediate. Once listening, give the player time
+        // to settle and bound how often a changing estimate can seek.
+        let tracking = self.voice_adjusted_at.is_some();
+        if delay != 0 && self.voice_delay_ms != 0 {
+            let change = self.voice_delay_ms.abs_diff(delay);
+            // A sustained large buffer change should reach the drift controller
+            // by the next scan. Its seek budget and cooldown still apply.
+            let interval = if change > 120 { 3_000_000 } else { 12_000_000 };
+            if change < 25
+                || self.voice_adjusted_at.is_some_and(|at| now.saturating_sub(at) < interval)
+            {
+                return;
+            }
+            self.voice_adjusted_at = Some(now);
+        } else {
+            self.voice_adjusted_at = None;
+        }
+        let toggle = (self.voice_delay_ms == 0) != (delay == 0);
+        self.voice_delay_ms = delay;
+        if toggle {
+            self.tune_controller();
+        } else if tracking {
+            // After the first alignment, route later changes through the
+            // drift controller so the normal correction budget still holds.
+            self.controller.retarget();
+            return;
+        }
+        if self.target.is_some_and(|t| t.timeline.state == PlayState::Playing) {
+            self.realign = true;
+        }
+    }
+
+    pub fn voice_delay_ms(&self) -> u16 {
+        self.voice_delay_ms
+    }
+
     /// Change the values the follower works with.
     pub fn set_tuning(&mut self, tuning: Tuning) {
         self.tuning = tuning.clamped();
+        self.tune_controller();
+    }
+
+    fn tune_controller(&mut self) {
+        let mut tuning = self.tuning;
+        if self.voice_delay_ms > 0 {
+            // A persistent error below the normal 120 ms threshold is audible
+            // against a live voice. Keep the listener's rate and cooldown limits.
+            tuning.threshold_ms = tuning.threshold_ms.min(40);
+        }
         self.controller.set_tuning(tuning);
     }
 
@@ -1364,7 +1419,7 @@ impl Follower {
         let host = i128::from(local) + i128::from(offset);
         let run =
             if timeline.state == PlayState::Playing { host - i128::from(timeline.at) } else { 0 };
-        let shift = i128::from(self.tuning.offset_ms) * 1000;
+        let shift = (i128::from(self.tuning.offset_ms) + i128::from(self.voice_delay_ms)) * 1000;
         i64::try_from(i128::from(timeline.position_ms) * 1000 + run - shift).ok()
     }
 

@@ -694,6 +694,8 @@ impl Validate for Moved {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Action {
+    /// A missing mode updates only the timing of an existing choice.
+    Voice { mode: Option<crate::VoiceMode>, ping_ms: Option<u16> },
     /// Put new items into the upcoming part of the queue.
     Add {
         /// One to fifty items, kept together in this order.
@@ -717,6 +719,10 @@ pub enum Action {
     Clear,
     /// Put the upcoming items into a random order, once.
     Shuffle,
+    /// Put the upcoming items in the order that gives each person who added one equal turns
+    /// (minor 9). The host works the order out from its own queue and answers with a
+    /// `reordered` event, so a host before minor 9 would call the word unknown.
+    Balance,
     /// Set the repeat mode.
     Repeat {
         /// The new mode.
@@ -1216,6 +1222,15 @@ pub struct PeerStatus {
     /// alignment of reported positions, not of what is heard.
     #[serde(default)]
     pub error_ms: Option<i32>,
+    /// Host to opted-in listeners. Positive when the current singers are ahead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub singer_lead_ms: Option<i16>,
+    /// Only exchanged with participating clients on minor 12.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice_timing: Option<crate::VoiceTiming>,
+    /// Host reference for Discord Sync, minor 13.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub utc_anchor: Option<crate::clock::UtcAnchor>,
     /// What the drift controller is doing.
     pub lock: LockState,
     /// Corrections made since the sender joined.
@@ -1266,6 +1281,8 @@ pub enum GuestMessage {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum HostMessage {
+    /// Latest turn list. Sent only to peers of minor 10 or later.
+    Voices(crate::Voices),
     /// Come in.
     Welcome(Welcome),
     /// Wait for the host's answer.
@@ -1483,6 +1500,7 @@ impl Validate for Action {
             Self::Remove { .. }
             | Self::Clear
             | Self::Shuffle
+            | Self::Balance
             | Self::Repeat { .. }
             | Self::Play
             | Self::Pause
@@ -1492,6 +1510,9 @@ impl Validate for Action {
             | Self::React { .. }
             | Self::Advert { .. }
             | Self::Unknown => Ok(()),
+            Self::Voice { ping_ms, .. } => {
+                ensure(ping_ms.unwrap_or(0) <= 1000, "voice.ping_ms", "too large")
+            }
             Self::Chat { text } => validate::chat(text, "action.text"),
             Self::Ask { tracks, .. } => {
                 ensure(
@@ -1548,6 +1569,32 @@ impl Validate for PeerStatus {
     fn validate(&self) -> Result<(), Invalid> {
         safe_integer(self.seq, "seq")?;
         safe_integer(self.generation, "generation")?;
+        if let Some(utc) = self.utc_anchor {
+            safe_integer(utc.unix_zero_us, "utc_anchor.unix_zero_us")?;
+            safe_integer(utc.measured_us, "utc_anchor.measured_us")?;
+            ensure(
+                (1..=300_000).contains(&utc.uncertainty_us),
+                "utc_anchor",
+                "invalid uncertainty",
+            )?;
+        }
+        ensure(
+            self.voice_timing.is_none_or(|t| {
+                t.output_ms <= 200
+                    && t.check.is_none_or(|c| {
+                        c.manual_ms.unsigned_abs() <= 1000
+                            && c.applied_ms <= 2000
+                            && (-200..=2200).contains(&c.receiver_ms)
+                    })
+            }),
+            "voice_timing",
+            "outside the timing range",
+        )?;
+        ensure(
+            self.singer_lead_ms.is_none_or(|ms| ms.unsigned_abs() <= 120),
+            "singer_lead_ms",
+            "outside the correction range",
+        )?;
         if let Some(at) = self.position_at {
             safe_integer(at, "position_at")?;
         }
@@ -1705,6 +1752,7 @@ impl Validate for GuestMessage {
 impl Validate for HostMessage {
     fn validate(&self) -> Result<(), Invalid> {
         match self {
+            Self::Voices(voices) => voices.validate(),
             Self::Welcome(welcome) => welcome.validate(),
             Self::Snapshot(snapshot) => snapshot.validate(),
             Self::Event(event) => event.validate(),

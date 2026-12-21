@@ -26,6 +26,7 @@ pub mod keys {
     pub const NEXT: Key = key("controls.next");
     pub const MUTE: Key = key("controls.mute");
     pub const CHAT: Key = key("controls.chat");
+    pub const LYRICS: Key = key("controls.lyrics");
     pub const PHONE: Key = key("controls.phone");
     pub const QUEUE: Key = key("controls.queue");
     pub const COMPACT: Key = key("controls.compact");
@@ -96,7 +97,7 @@ fn strip(ui: &mut Ui, strip: &Strip, open: bool) -> Node {
         outline: ui.focus_ring(state),
         ..Look::default()
     })
-    .children([dot, Node::text(ui.fonts.shape(&strip.text, &style), style.line, ink)])
+    .children([dot, Node::ellipsis(&strip.text, ui.fonts, style, ink)])
 }
 
 /// The count of new chat lines on the chat button's upper right corner: a small solid round
@@ -173,12 +174,14 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
     ]);
 
     // Left: the measurements, when the engine has numbers.
-    let mut left = Vec::new();
+    let mut left = vec![super::voice::opener(ui, view, p.panel_open == Some(Panel::Voice))];
     if let Some(found) = strip_of(view, p.telemetry) {
         left.push(strip(ui, &found, p.panel_open == Some(Panel::Sync)));
     }
     let left = Node::new(Style {
         display: Display::Flex,
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::START,
         min_size: Size { width: zero(), height: auto() },
         ..Style::default()
     })
@@ -198,7 +201,7 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
     };
     let previous = step(ui, keys::PREVIOUS, "previous", Icon::Previous, words::PREVIOUS);
     let next = step(ui, keys::NEXT, "next", Icon::Next, words::NEXT);
-    let state = ui.state(keys::PLAY);
+    let state = ui.play_state(keys::PLAY);
     let ground = if off.is_some() {
         theme.solid
     } else {
@@ -262,8 +265,9 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
         gap: Size { width: length(space::S2), height: zero() },
+        // Leave room for Next and its focus ring at larger text sizes.
         size: Size { width: length(164.0), height: auto() },
-        flex_shrink: 0.0,
+        min_size: Size { width: length(96.0), height: auto() },
         ..Style::default()
     })
     .name("volume")
@@ -280,6 +284,19 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
     if unread > 0 {
         chat = chat.child(count(ui, &words::unread_label(unread)));
     }
+    let lyrics = p.lyrics.then(|| {
+        tool(
+            ui,
+            Tool::new(keys::LYRICS, "lyrics", Icon::Lyrics, words::LYRICS_OPEN)
+                .pressed(p.panel_open == Some(Panel::Lyrics))
+                .off(p.lyrics_none)
+                .titled(if p.lyrics_none {
+                    crate::strings::lyrics::NONE
+                } else {
+                    words::LYRICS_OPEN
+                }),
+        )
+    });
     let phone = tool(
         ui,
         Tool::new(keys::PHONE, "phone", Icon::Phone, words::WEB_CONTROL)
@@ -302,12 +319,13 @@ pub fn controls(ui: &mut Ui, p: &Pod) -> Node {
         display: Display::Flex,
         align_items: AlignItems::CENTER,
         justify_content: JustifyContent::FLEX_END,
+        padding: Rect { left: length(space::S2), ..Rect::zero() },
         gap: Size { width: length(space::S3), height: zero() },
         min_size: Size { width: zero(), height: auto() },
         ..Style::default()
     })
     .name("controls-right")
-    .children([volume_box, chat, phone, queue, compact]);
+    .children([volume_box, chat].into_iter().chain(lyrics).chain([phone, queue, compact]));
 
     let row = Node::new(Style {
         display: Display::Grid,

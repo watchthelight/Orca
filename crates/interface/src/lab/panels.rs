@@ -24,8 +24,12 @@ pub fn wanted(state: &str) -> Option<Panel> {
     match state {
         "add" | "add-results" => Some(Panel::Add),
         state if super::library::wanted(state) => Some(Panel::Add),
+        "discord-sync" => Some(Panel::Voice),
         "sync" | "sync-guest" => Some(Panel::Sync),
         "playing&panel=chat" | "chat-kept" | "chat-faces" => Some(Panel::Chat),
+        "lyrics-none" => None,
+        state if lyrics_state(state) => Some(Panel::Lyrics),
+        state if super::cofront::is_chat(state) => Some(Panel::Chat),
         "phone" | "phone-on" | "phone-starting" | "phone-failed" => Some(Panel::Control),
         _ => None,
     }
@@ -34,12 +38,43 @@ pub fn wanted(state: &str) -> Option<Panel> {
 /// The fixture and the measurements of a panel state.
 pub fn files(state: &str) -> Option<(&'static str, &'static str)> {
     Some(match state {
-        "add" | "add-results" | "sync" | "playing&panel=chat" | "chat-kept" | "chat-faces"
-        | "phone" | "phone-on" | "phone-starting" | "phone-failed" => ("playing", "telemetry-host"),
+        "discord-sync" | "add" | "add-results" | "sync" | "playing&panel=chat" | "chat-kept"
+        | "chat-faces" | "phone" | "phone-on" | "phone-starting" | "phone-failed" => {
+            ("playing", "telemetry-host")
+        }
         state if super::library::wanted(state) => ("playing", "telemetry-host"),
+        state if lyrics_state(state) => ("playing", "telemetry-host"),
+        state if super::cofront::is_chat(state) => ("playing", "telemetry-host"),
         "sync-guest" => ("playing-guest", "telemetry-guest"),
         _ => return None,
     })
+}
+
+/// The laboratory's states of the lyrics panel (decision 0029): lines with one lit, the wait,
+/// nothing found, and the switch off. 2.5.6 has none, so they are not laid over anything.
+pub fn lyrics_state(state: &str) -> bool {
+    matches!(state, "lyrics-on" | "lyrics-loading" | "lyrics-none" | "lyrics-off")
+}
+
+/// The lyrics panel of a state: the fixture's rhyme at 33 seconds, when its seventh line is
+/// the one sung, settled (the line changed long ago).
+fn lyrics_panel(ui: &mut Ui, state: &str) -> Node {
+    use crate::screens::pod::lyrics::{Lyrics, Plan, Show, fixture, lyrics, width};
+    let plan = Plan::new(ui, &fixture::lines(), width(ui));
+    let show = match state {
+        "lyrics-on" => Show::Found(&plan),
+        "lyrics-loading" => Show::Loading { waited: true },
+        "lyrics-none" => Show::NotFound,
+        _ => Show::Off,
+    };
+    let panel = Lyrics {
+        show,
+        position_ms: 33_000,
+        previous: None,
+        since_ms: 10_000,
+        reduced_motion: false,
+    };
+    lyrics(ui, &panel)
 }
 
 /// The line the Pod refused in `chat-kept`, and the one the reference types
@@ -110,9 +145,33 @@ pub fn panel(
             let presets = Presets::from_json(&read("presets")).ok();
             sync::sync(ui, view, telemetry, presets.as_ref())
         }
+        Panel::Voice => {
+            use crate::screens::pod::voice;
+            use std::time::{Duration, Instant};
+            let mut data = voice::Timeline::default();
+            let start = Instant::now();
+            let mut sample = view.clone();
+            for (i, ms) in [31, 38, 34, 28, 32, 35, 38, 52, 49, 41, 39, 40, 43, 36, 52, 45, 47]
+                .into_iter()
+                .enumerate()
+            {
+                let at = start + Duration::from_secs(i as u64 * 3);
+                sample.voice_delay_ms = match i {
+                    0..=2 => 0,
+                    3..=7 => 120,
+                    8..=12 => 155,
+                    _ => view.voice_delay_ms,
+                };
+                data.delay(at, &sample);
+                let buffer = [68, 70, 65, 63, 66, 70, 81, 85, 76, 72, 73, 70, 68, 65, 64, 65, 62];
+                data.network(at, Some(ms), Some(buffer[i]));
+            }
+            voice::menu(ui, view, &data, start + Duration::from_secs(48), "", false)
+        }
         Panel::Control => {
             phone::phone(ui, &[(phone_face(state), 1.0)], width, &mut Selectable::default())
         }
+        Panel::Lyrics => lyrics_panel(ui, state),
         _ => {
             let kept = state == "chat-kept";
             // The reference presses Send with a script and lets go of the focus afterwards.

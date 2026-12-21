@@ -2,7 +2,8 @@
 // End-to-end check of friends, online status and listed Pods against a running copy of the
 // service, normally `wrangler dev` on this computer with its local database:
 //   node test/friends.mjs http://127.0.0.1:8799
-// Two made-up people with fresh keys; nothing real is touched. Exits 1 on the first failure.
+// Add --presence to run only the offline and reconnect checks after acceptance.
+// The test uses fresh keys and lets the service's 150 second heartbeat expire.
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 
 const base = process.argv[2] ?? "http://127.0.0.1:8799";
@@ -67,6 +68,53 @@ check("Kai sees Ren's request", kaiList.data.incoming?.length === 1 && kaiList.d
 const accepted = await call(kai, "POST", "/v1/friends/answer", { id: ren.id, accept: true });
 check("Kai accepts", accepted.data.friends === true, accepted);
 
+if (process.argv.includes("--presence")) {
+  const list = async (who) => {
+    const result = await call(who, "GET", "/v1/friends");
+    if (result.status !== 200) throw new Error(`friends list returned ${result.status}`);
+    return result.data.friends;
+  };
+  const renFor = async (who) => (await list(who)).find((friend) => friend.id === ren.id);
+  const pictureFor = (who) => call(who, "GET", `/v1/people/${ren.id}/picture`);
+  const here = async () => {
+    check("Ren checks in", (await call(ren, "POST", "/v1/me/here", {})).status === 200);
+  };
+  const update = async (picture, show) => {
+    const body = { name: ren.name, hue: ren.hue, picture, show_online: show };
+    check("Ren updates the profile", (await call(ren, "PUT", "/v1/me", body)).status === 200);
+  };
+  try {
+    await here();
+    check("Kai sees Ren online", (await renFor(kai))?.online === true);
+    check("Sam has no presence or picture access", !(await renFor(sam)) && (await pictureFor(sam)).status === 404);
+    // Stop heartbeats just as a disconnected copy would. Do not advance the server clock.
+    await new Promise((done) => setTimeout(done, 151000));
+    const offline = await renFor(kai);
+    check("the missed heartbeat leaves Ren offline and still a friend", offline?.online === false);
+    await update(null, true);
+    await here();
+    const back = await renFor(kai);
+    check("Kai sees the reconnect without the old picture", back?.online === true && back.has_picture === false);
+    check("the cleared picture is unavailable", (await pictureFor(kai)).status === 404);
+    await update(webp, false);
+    await here();
+    const hidden = await renFor(kai);
+    check("the next heartbeat respects hidden presence", hidden?.online === false && hidden.has_picture);
+    const image = await pictureFor(kai);
+    check("the current friend receives Ren's picture", image.status === 200 && Buffer.from(image.data).toString("base64") === webp);
+    check("Kai removes Ren", (await call(kai, "DELETE", `/v1/friends/${ren.id}`)).status === 200);
+    await update(webp, true);
+    await here();
+    check("neither side sees the other after removal", !(await renFor(kai)) && !(await list(ren)).some((f) => f.id === kai.id));
+    check("no later picture reaches Kai or Sam", (await pictureFor(kai)).status === 404 && (await pictureFor(sam)).status === 404);
+    check("Ren cannot see Kai's picture", (await call(ren, "GET", `/v1/people/${kai.id}/picture`)).status === 404);
+  } finally {
+    for (const who of [kai, ren, sam]) await call(who, "DELETE", "/v1/me");
+  }
+  console.log(failures === 0 ? "all passed" : `${failures} failed`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
 // Sam and Kai ask each other: friends at once.
 await call(sam, "POST", "/v1/friends/ask", { id: kai.id });
 const mutual = await call(kai, "POST", "/v1/friends/ask", { id: sam.id });
@@ -112,6 +160,12 @@ check("four of eight can be asked", (await call(stranger, "POST", `/v1/listed/${
 kaiList = await call(kai, "GET", "/v1/friends");
 const eight = kaiList.data.friends.find((f) => f.name === "Ren")?.hosting;
 check("friends see four of eight", eight?.people === 4 && eight?.seats === 8, eight);
+// And one on SoundCloud's web player (Orca 3.0).
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "soundcloud", people: 1, seats: 3 } });
+{
+  const seen = await call(kai, "GET", "/v1/friends");
+  check("a soundcloud pod keeps its service", seen.data.friends.find((f) => f.name === "Ren")?.hosting?.provider === "soundcloud", seen.data);
+}
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 8, seats: 8 } });
 // A Pod on YouTube Music is listed under its own name (Orca 2.2), not as "other".
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "youtube_music", people: 1, seats: 3 } });
@@ -131,11 +185,23 @@ await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "apple_
   const seen = await call(kai, "GET", "/v1/friends");
   check("an apple music pod keeps its service", seen.data.friends.find((f) => f.name === "Ren")?.hosting?.provider === "apple_music", seen.data);
 }
+// And one on SoundCloud's web player (Orca 3.0).
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "soundcloud", people: 1, seats: 3 } });
+{
+  const seen = await call(kai, "GET", "/v1/friends");
+  check("a soundcloud pod keeps its service", seen.data.friends.find((f) => f.name === "Ren")?.hosting?.provider === "soundcloud", seen.data);
+}
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 8, seats: 8 } });
 check("eight of eight cannot be asked", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 409);
 // A guest leaves: the host lists seven of eight and the Pod opens again (audit-2.0, not run live).
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 7, seats: 8 } });
 check("seven of eight can be asked again after eight of eight", (await call(stranger, "POST", `/v1/listed/${ren.id}/ask`)).status === 200);
+// And one on SoundCloud's web player (Orca 3.0).
+await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "soundcloud", people: 1, seats: 3 } });
+{
+  const seen = await call(kai, "GET", "/v1/friends");
+  check("a soundcloud pod keeps its service", seen.data.friends.find((f) => f.name === "Ren")?.hosting?.provider === "soundcloud", seen.data);
+}
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 8, seats: 8 } });
 await call(ren, "POST", "/v1/me/here", { listed: { invitation, provider: "tidal", people: 9, seats: 20 } });
 kaiList = await call(kai, "GET", "/v1/friends");
@@ -205,7 +271,26 @@ await profile(sam, { share_stats: true });
 await call(kai, "POST", "/v1/together", report(300000, [], sam.id));
 check("Kai and Sam have time kept", (await call(kai, "GET", `/v1/friends/${sam.id}/stats`)).data.listened_ms === 300000);
 
+// The Friends list and the picture endpoint must agree when a merged
+// picture gives way to one fronting member with no picture, then returns.
+const samSeenByKai = async () => (await call(kai, "GET", "/v1/friends")).data.friends.find((f) => f.id === sam.id);
+const samPicture = () => call(kai, "GET", `/v1/people/${sam.id}/picture`);
+await profile(sam, { name: "Solo", picture: null });
+const solo = await samSeenByKai();
+check("a solo front without a picture clears the previous image", solo?.name === "Solo" && solo.has_picture === false);
+check("the previous picture is no longer served", (await samPicture()).status === 404);
+await profile(sam, { name: "First", show_online: true });
+await call(sam, "POST", "/v1/me/here", {});
+const back = await samSeenByKai();
+check("the returning front has the new name and a picture", back?.name === "First" && back.has_picture && back.online);
+const restored = await samPicture();
+check("the friend gets the current WebP", restored.status === 200 && Buffer.from(restored.data).toString("base64") === webp);
+
 check("Kai ends the friendship with Sam", (await call(kai, "DELETE", `/v1/friends/${sam.id}`)).status === 200);
+await profile(sam, { name: "Next", show_online: true });
+await call(sam, "POST", "/v1/me/here", {});
+check("a former friend sees no later front or presence", (await samSeenByKai()) === undefined);
+check("a former friend cannot fetch the new picture", (await samPicture()).status === 404);
 await call(sam, "POST", "/v1/friends/ask", { id: kai.id });
 await call(kai, "POST", "/v1/friends/ask", { id: sam.id });
 const again = await call(kai, "GET", `/v1/friends/${sam.id}/stats`);

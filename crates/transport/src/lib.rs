@@ -28,6 +28,9 @@ mod memory;
 mod net;
 mod path;
 
+#[cfg(all(test, feature = "relay-tests"))]
+mod private_relay;
+
 use std::time::Duration;
 
 pub use config::{Config, Relays};
@@ -43,6 +46,8 @@ pub use path::{PathKind, PathReport, classify_ip};
 pub const KEEP_ALIVE: Duration = Duration::from_secs(2);
 /// QUIC idle timeout: after this long without a packet the link is lost.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(12);
+/// Give a host time to connect to a more distant relay before it makes its first invitation.
+pub const HOST_RELAY_WAIT: Duration = Duration::from_secs(8);
 /// Largest datagram this crate sends.
 pub const MAX_DATAGRAM: usize = 1200;
 

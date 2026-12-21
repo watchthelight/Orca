@@ -1321,6 +1321,10 @@ async function scenario() {
 
   await step("guest comes back with the link and is let in without a question", async () => {
     const host = windows.host;
+    await host.run(() => window.__TAURI_INTERNALS__.invoke("pod_command", {
+      command: { do: "confirm_everyone", on: false },
+    }));
+    await until("host turned off approval", async () => (await host.view())?.confirm_everyone === false);
     let address = (await host.view()).invitation?.link ?? "";
     if (address === "") {
       await host.click({ kind: "button", name: words.invite });

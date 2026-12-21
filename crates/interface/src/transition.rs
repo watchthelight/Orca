@@ -64,6 +64,8 @@ pub mod ways {
     /// A cover coming in on the stage and behind the window (`Artwork.svelte`,
     /// `Backdrop.svelte`): ambient curve.
     pub const ART_IN: Way = way(duration::ART, 0, curve::ambient);
+    /// Both directions of the dial's switch between the cover and the sky.
+    pub const COVER_LIGHT: Way = way(800, 0, curve::ambient);
     /// The cover that goes from the stage (`Artwork.svelte`, `.artwork--leaving`).
     pub const ART_OUT: Way = way(duration::EXIT, 0, curve::exit);
     /// The sky's colours easing after the sun (`--t-sky`).
@@ -335,9 +337,8 @@ impl<T: Clone> Crossing<T> {
                 self.shown.push((id, now));
             }
             None => {
-                if !self.shown.is_empty() {
-                    tweens.set(sub(base, id), 0.0);
-                }
+                // A newly mounted group may reuse keys from a previous visit.
+                tweens.set(sub(base, id), if self.shown.is_empty() { 1.0 } else { 0.0 });
                 self.shown.push((id, now));
             }
         }

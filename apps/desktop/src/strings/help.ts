@@ -12,16 +12,12 @@ export const help = {
   emailCopied: "Address copied.",
   emailNotCopied: "Couldn't copy the address. Press Ctrl+C.",
   sendLogs: "Send logs",
-  sendLogsLine: "Tell us what went wrong and send Orca's log with it. Review the log before sending.",
   showIntro: "Show the intro again",
   privacyTitle: "Privacy",
   privacyPolicy: "Privacy policy",
   terms: "Terms of use",
   usage: "Send usage counts",
-  usageLine:
-    "At most once a day, Orca sends how many Pods you had and how long they ran, which services " +
-    "were in them, how well they stayed in step and which features you used. The counts carry no " +
-    "name, account or id.",
+  usageLine: "Once a day: Pod counts and lengths, services, timing and features used. No name, account or id.",
   usageSeeWhat: "What the next report holds",
   usageNothing: "Nothing has been counted since the last report.",
   usageOff: "Off. Nothing is counted.",

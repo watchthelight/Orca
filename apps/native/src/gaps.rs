@@ -62,6 +62,7 @@ impl Chat {
     /// The Pod went: nothing is on its way and nothing failed.
     pub fn reset(&mut self) {
         self.said = Said::default();
+        self.sent.clear();
     }
 }
 
@@ -153,6 +154,11 @@ pub struct Gaps {
     /// when the rows marked for a change stop being marked.
     pub friend_lines: std::collections::HashMap<String, String>,
     pub changed_until: Option<Instant>,
+    /// Only the latest read of each list may supply presence and pictures.
+    pub friends_read_id: u64,
+    pub listed_read_id: u64,
+    pub friends_due: Option<Instant>,
+    pub listed_due: Option<Instant>,
     /// The Pod as it stood when Let in was pressed, and when: the invitation keeps that face,
     /// inert, until the player comes, the Pod refuses or 2500 ms have gone (`Invite.svelte`).
     pub admitted: Option<(orca_interface::pod::PodView, Instant)>,
@@ -193,7 +199,12 @@ pub struct Gaps {
     pub intro_picture_read: bool,
     /// The pictures of friends and listed hosts by id, and the ids asked for.
     pub pictures: std::collections::HashMap<String, Option<orca_ui::sk::Image>>,
-    pub pictures_asked: std::collections::HashSet<String>,
+    /// When each was asked for last: a picture is asked for again after `PICTURE_AGAIN`, since
+    /// a friend who fronts through Liminal changes theirs with the front.
+    pub pictures_asked: std::collections::HashMap<String, Instant>,
+    /// The pixels each picture was made from, so that one that came again unchanged stays the
+    /// same image and is not faded into itself.
+    pub picture_pixels: std::collections::HashMap<String, (i32, i32, Vec<u8>)>,
     pub intro_discord_note: Option<String>,
     /// When "Copied" goes from the Copy button.
     pub copied_until: Option<Instant>,
@@ -295,7 +306,7 @@ impl Shell {
             Ok([lat, lon]) => {
                 self.store.set(crate::store::SKY_LAT, format!("{lat:.4}"));
                 self.store.set(crate::store::SKY_LON, format!("{lon:.4}"));
-                self.store.set_flag(crate::store::SKY_LIVE, true);
+                self.set_sun(true);
             }
             Err(reason) => {
                 self.gaps.sky_note = Some(if reason == "off" {
@@ -331,7 +342,7 @@ impl Shell {
         self.gaps.friends_busy = false;
         match done {
             Ok(()) => {
-                self.friends_on = Some(self.core.friends_state().on);
+                self.set_friends_enabled(self.core.friends_state().on);
                 self.intro_felt(orca_interface::screens::intro::Saved::Friends);
             }
             Err(reason) => {
@@ -365,24 +376,29 @@ impl Shell {
     pub fn load_listed(&mut self) {
         self.gaps.list_notice = None;
         let on = self.core.friends_state().on;
-        self.friends_on = Some(on);
+        self.set_friends_enabled(on);
         if !on {
             return;
         }
-        self.spawn(|core, inbox| {
+        self.gaps.listed_read_id += 1;
+        let read = self.gaps.listed_read_id;
+        self.gaps.listed_due = Some(Instant::now() + Duration::from_secs(20));
+        self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let list = core
                     .listed_pods()
                     .await
                     .and_then(|list| serde_json::to_value(list).map_err(|e| e.to_string()));
-                inbox.post(Msg::Listed(list));
+                inbox.post(Msg::Listed(read, list));
             })
         });
     }
 
     pub fn take_listed(&mut self, list: Result<Value, String>) {
+        self.gaps.listed_due = Some(Instant::now() + Duration::from_secs(12));
         match list {
             Ok(value) => {
+                self.gaps.list_notice = None;
                 self.gaps.listed_ids = value
                     .as_array()
                     .map(|list| {
@@ -393,19 +409,42 @@ impl Shell {
                 self.gaps.listed = Some(listed_pods(&value));
                 self.pictures_wanted();
             }
-            Err(why) => self.gaps.list_notice = Some(words::friends_failed(&why)),
+            Err(why) => {
+                self.clear_listed();
+                self.gaps.list_notice = Some(words::friends_failed(&why));
+            }
+        }
+    }
+
+    pub(crate) fn clear_listed(&mut self) {
+        self.gaps.listed = None;
+        self.gaps.listed_ids.clear();
+        self.pictures_wanted();
+    }
+
+    pub(crate) fn clear_hosting(&mut self) {
+        for friend in &mut self.friends.friends {
+            friend.hosting = None;
         }
     }
 
     /// The friends are read again by a press of Refresh or on opening: what was said goes.
-    pub fn friends_begin_load(&mut self) {
+    pub fn friends_begin_load(&mut self) -> u64 {
         self.friends.notice = None;
         self.gaps.reading_after = false;
+        self.gaps.friends_due = Some(Instant::now() + Duration::from_secs(20));
+        self.gaps.friends_read_id += 1;
+        self.gaps.friends_read_id
     }
 
     /// A reading of the list came in (Friends.svelte, `load` and `act`).
     pub fn friends_read(&mut self, page: &Result<Value, String>) {
+        self.gaps.friends_due = Some(Instant::now() + Duration::from_secs(12));
         self.friends.busy = false;
+        if page.is_err() {
+            self.clear_hosting();
+            self.friends.stale = true;
+        }
         match page {
             Ok(_) => self.friends.stale = false,
             Err(why) if self.gaps.reading_after => {
@@ -473,7 +512,7 @@ impl Shell {
             return;
         }
         self.friends.busy = true;
-        self.friends.notice = None;
+        let read = self.friends_begin_load();
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let page = core
@@ -481,11 +520,11 @@ impl Shell {
                     .await
                     .and_then(|page| serde_json::to_value(page).map_err(|e| e.to_string()));
                 let Ok(now) = &page else {
-                    inbox.post(Msg::Friends(page));
+                    inbox.post(Msg::Friends(read, page));
                     return;
                 };
                 let what = cancel_of(now, &id);
-                inbox.post(Msg::Friends(page.clone()));
+                inbox.post(Msg::Friends(read, page));
                 match what {
                     Request::Out => {
                         let result = core.friends_remove(id).await;
@@ -537,14 +576,17 @@ impl Shell {
     }
 }
 
+/// How long a friend's picture is kept before it is asked for again, when the lists are read.
+const PICTURE_AGAIN: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl Shell {
-    /// Asks for every picture the lists show that has not been asked for. The bytes are read
+    /// Asks for every picture the lists show that has not been asked for lately. The bytes are read
     /// and decoded off the window's thread.
     pub fn pictures_wanted(&mut self) {
-        let mut ids: Vec<String> = Vec::new();
+        let mut ids = std::collections::HashSet::new();
         let mut want = |id: &str, has: bool| {
             if has && !id.is_empty() {
-                ids.push(id.to_owned());
+                ids.insert(id.to_owned());
             }
         };
         for person in self.friends.incoming.iter().chain(self.friends.outgoing.iter()) {
@@ -556,17 +598,29 @@ impl Shell {
         for pod in self.gaps.listed.iter().flatten() {
             want(&pod.id, pod.has_picture);
         }
+        // A front can change from a merged picture to no picture. Forget the
+        // old pixels and allow a new request immediately if a picture returns.
+        self.gaps.pictures.retain(|id, _| ids.contains(id));
+        self.gaps.picture_pixels.retain(|id, _| ids.contains(id));
+        self.gaps.pictures_asked.retain(|id, _| ids.contains(id));
         for id in ids {
-            if !self.gaps.pictures_asked.insert(id.clone()) {
+            let now = Instant::now();
+            if self
+                .gaps
+                .pictures_asked
+                .get(&id)
+                .is_some_and(|at| now.duration_since(*at) < PICTURE_AGAIN)
+            {
                 continue;
             }
+            self.gaps.pictures_asked.insert(id.clone(), now);
             self.spawn(move |core, inbox| {
                 Box::pin(async move {
                     let pixels = match core.friends_picture(id.clone()).await {
                         Ok(bytes) if !bytes.is_empty() => crate::pictures::decode(&bytes),
                         _ => None,
                     };
-                    inbox.post(Msg::Picture { id, pixels });
+                    inbox.post(Msg::Picture { id, asked: now, pixels });
                 })
             });
         }
@@ -575,23 +629,38 @@ impl Shell {
 
     /// A picture came (or none could be made of what came).
     pub fn picture_came(&mut self, id: String, pixels: Option<(i32, i32, Vec<u8>)>) {
-        let image = pixels.and_then(|(w, h, data)| crate::pictures::image(w, h, &data));
-        self.gaps.pictures.insert(id, image);
+        match pixels {
+            // The same picture again: the image stays the one it was.
+            Some(same) if self.gaps.picture_pixels.get(&id) == Some(&same) => return,
+            Some(pixels) => {
+                let image = crate::pictures::image(pixels.0, pixels.1, &pixels.2);
+                self.gaps.picture_pixels.insert(id.clone(), pixels);
+                self.gaps.pictures.insert(id, image);
+            }
+            // A failed or empty answer does not take away a picture that is on show.
+            None if self.gaps.pictures.get(&id).is_some_and(Option::is_some) => return,
+            None => {
+                self.gaps.pictures.insert(id, None);
+            }
+        }
         self.pictures_put();
     }
 
     /// Puts the pictures that are here on the people the lists show.
     fn pictures_put(&mut self) {
         let pictures = &self.gaps.pictures;
-        let find = |id: &str| pictures.get(id).cloned().flatten();
+        // The two lists can refresh at different times. Respect each row's flag.
+        let find = |id: &str, has: bool| {
+            if has { pictures.get(id).cloned().flatten() } else { None }
+        };
         for person in self.friends.incoming.iter_mut().chain(self.friends.outgoing.iter_mut()) {
-            person.picture = find(&person.id);
+            person.picture = find(&person.id, person.has_picture);
         }
         for friend in &mut self.friends.friends {
-            friend.person.picture = find(&friend.person.id);
+            friend.person.picture = find(&friend.person.id, friend.person.has_picture);
         }
         for pod in self.gaps.listed.iter_mut().flatten() {
-            pod.picture = find(&pod.id);
+            pod.picture = find(&pod.id, pod.has_picture);
         }
     }
 }
@@ -712,7 +781,10 @@ impl Shell {
     /// Keeps what the dial asked to keep: the time the sun stopped at, or the sky given back.
     pub fn dial_apply(&mut self, effects: Effects) {
         if let Some(minutes) = effects.hold {
-            let kept = (minutes * 100.0).round() / 100.0;
+            // Rounding the last fraction of a minute can produce 1440.
+            // Store midnight as zero so the next frame keeps the same sky.
+            let kept =
+                (minutes * 100.0).round().rem_euclid(orca_interface::dial::DAY_MIN * 100.0) / 100.0;
             self.store.set(crate::store::SKY_HELD, format!("{kept}"));
         } else if effects.release {
             self.store.set(crate::store::SKY_HELD, "");
@@ -822,7 +894,11 @@ impl Shell {
 
     /// What the dial does by itself, once a frame: the opening, and the sun that is under way.
     pub fn dial_tick(&mut self, now: Instant) {
-        let effects = self.gaps.dial.frame(now);
+        let effects = if self.gaps.reduced && self.gaps.dial.running() {
+            self.gaps.dial.finish_motion()
+        } else {
+            self.gaps.dial.frame(now)
+        };
         self.dial_apply(effects);
     }
 }
@@ -831,6 +907,37 @@ impl Shell {
 mod tests {
     use super::{Chat, Request, cancel_of, listed_pods};
     use serde_json::json;
+
+    #[tokio::test]
+    async fn reducing_motion_midway_finishes_the_dial_and_keeps_its_destination() {
+        use std::time::{Duration, Instant};
+        let mut shell = crate::more::tests::shell();
+        shell.dial_show(true, false);
+        shell.gaps.dial.send(45.0, false, false);
+        let now = Instant::now() + Duration::from_millis(16);
+        shell.dial_tick(now);
+        assert!(shell.gaps.dial.running());
+        shell.gaps.reduced = true;
+        shell.dial_tick(now + Duration::from_millis(16));
+        assert!(!shell.gaps.dial.running());
+        assert_eq!(shell.gaps.dial.p, 1.0);
+        assert_eq!(shell.sky_minutes(), Some(45.0));
+        shell.gaps.dial.send(600.0, true, false);
+        shell.dial_tick(now + Duration::from_millis(32));
+        assert_eq!(shell.sky_minutes(), None);
+    }
+
+    #[tokio::test]
+    async fn rounding_into_midnight_keeps_the_night_sky() {
+        let mut shell = crate::more::tests::shell();
+        shell.store.set(crate::store::SKY_HELD, "1440");
+        assert_eq!(shell.sky_minutes(), Some(0.0));
+        shell.dial_apply(super::Effects { hold: Some(1439.9999), release: false });
+        assert_eq!(shell.store.get(crate::store::SKY_HELD), Some("0"));
+        assert_eq!(shell.sky_minutes(), Some(0.0));
+        shell.dial_apply(super::Effects { hold: Some(1439.994), release: false });
+        assert_eq!(shell.sky_minutes(), Some(1439.99));
+    }
 
     #[test]
     fn a_request_is_taken_back_only_while_it_is_still_out() {

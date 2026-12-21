@@ -14,6 +14,19 @@ use thiserror::Error;
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Command {
+    /// Local Windows output estimates. No device information crosses the link.
+    VoiceOutput {
+        singer_ms: u16,
+        listener_ms: i16,
+        ping_ms: Option<u16>,
+        buffer_ms: Option<u16>,
+        #[serde(default)]
+        singer_ready: bool,
+        #[serde(default)]
+        listener_ready: bool,
+    },
+    /// A missing mode updates timing only. Playout buffer stays on this device.
+    Voice { mode: Option<orca_protocol::VoiceMode>, ping_ms: Option<u16>, buffer_ms: Option<u16> },
     /// Put tracks into the queue. At most `orca_protocol::validate::MAX_ADD_ITEMS` at once.
     Add {
         /// The tracks, in the order they are to play.
@@ -61,6 +74,9 @@ pub enum Command {
     Clear,
     /// Shuffle the upcoming part of the queue.
     Shuffle,
+    /// Put the upcoming part of the queue in turns by who added each track. The host works
+    /// the order out. A host before minor 9 does not know it and the request is refused here.
+    Balance,
     /// Set the repeat mode.
     Repeat {
         /// The mode.
@@ -114,7 +130,7 @@ pub enum Command {
         /// The new permissions.
         permissions: Permissions,
     },
-    /// Host: whether a join by link also needs the host's yes.
+    /// Host: whether new guests need approval for both links and codes.
     ConfirmEveryone {
         /// `true` to ask every time.
         on: bool,

@@ -180,23 +180,22 @@ fn sun_layer(
 
 /// The title bar. Its free space moves the window and a double click there maximizes it.
 pub fn title_bar(ui: &mut Ui, elevation: f64, before: Vec<Node>) -> Node {
-    title_bar_with(ui, elevation, before, None, false)
+    title_bar_with(ui, elevation, before, None, 0.0)
 }
 
 /// The title bar over the artwork of a cover: the sun at rest stands back.
 pub fn title_bar_over(ui: &mut Ui, elevation: f64, before: Vec<Node>, covered: bool) -> Node {
-    title_bar_with(ui, elevation, before, None, covered)
+    title_bar_with(ui, elevation, before, None, if covered { 1.0 } else { 0.0 })
 }
 
 /// The title bar with the sun dial's panel in the state `dial` gives, if it is open or on its
-/// way. `covered` says the artwork of a cover is the light behind the window, so the sun at
-/// rest stands at 0.45 (`.sundial[data-covered="true"] .sundial__sun`, chrome/Sundial.svelte).
+/// way. The sun and ring fade to 0.45 opacity as the cover lights the window.
 pub fn title_bar_with(
     ui: &mut Ui,
     elevation: f64,
     before: Vec<Node>,
     dial_view: Option<&DialView>,
-    covered: bool,
+    light: f32,
 ) -> Node {
     let theme = ui.theme;
     let back = if ui.frame.active { 1.0 } else { 0.55 };
@@ -224,14 +223,14 @@ pub fn title_bar_with(
             ));
     let pointed = ui.frame.hovered == Some(keys::SUNDIAL);
     let sun_ink = if pointed { theme.fg } else { theme.fg_soft };
-    let standing = if covered { 0.45 } else { 1.0 };
+    let standing = 1.0 - 0.55 * light;
     let rest_sun = Node::drawing(
         32.0,
         32.0,
         Box::new(move |canvas, rect| sun_layer(canvas, rect, elevation, sun_ink, standing)),
     )
     .access(accesskit::Role::Button, strings::chrome::DIAL);
-    let sun = crate::sundial::slot(ui, dial_view, rest_sun);
+    let sun = crate::sundial::slot(ui, dial_view, rest_sun, standing);
     let actions = Node::new(Style {
         flex_grow: 1.0,
         justify_content: JustifyContent::FLEX_END,
@@ -272,13 +271,24 @@ pub fn title_bar_with(
 
 /// The window: the screen under the title bar, on the sky.
 pub fn window(mut painted: Painted, screen: Node, bar: Option<Node>) -> Node {
-    // The night sky of the thread, if one is set (nightsky.rs): behind the screen, over the
-    // ground, as Stars.svelte sits in Frame.svelte. The held time of the dial also gives the
-    // light its side.
     let night = crate::nightsky::current();
     if let Some(angle) = night.as_ref().and_then(|night| night.angle) {
         painted.angle = Some(angle);
     }
+    window_with_night(painted, screen, bar, move |canvas, rect| {
+        if let Some(night) = &night {
+            night.paint(canvas, rect);
+        }
+    })
+}
+
+/// A rehearsal can defer loading the maps until the dial itself is ready.
+pub(crate) fn window_with_night(
+    painted: Painted,
+    screen: Node,
+    bar: Option<Node>,
+    night: impl Fn(&sk::Canvas, sk::Rect) + 'static,
+) -> Node {
     let screen = Node::new(Style {
         grid_row: line(if bar.is_some() { 2 } else { 1 }),
         position: Position::Relative,
@@ -310,9 +320,7 @@ pub fn window(mut painted: Painted, screen: Node, bar: Option<Node>) -> Node {
         .look(Look::default())
         .with(Box::new(move |canvas, rect| {
             paint_ground(canvas, rect, &painted);
-            if let Some(night) = &night {
-                night.paint(canvas, rect);
-            }
+            night(canvas, rect);
         })),
     )
     .child(screen);

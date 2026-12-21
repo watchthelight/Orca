@@ -113,7 +113,7 @@ const fn is_direction_mark(c: char) -> bool {
 }
 
 /// A display name as a person typed it.
-pub(crate) fn display_name(value: &str, field: &'static str) -> Result<(), Invalid> {
+pub fn display_name(value: &str, field: &'static str) -> Result<(), Invalid> {
     text(value, MAX_NAME_BYTES, field)?;
     ensure(value.chars().count() <= MAX_NAME_CHARS, field, "too many characters")?;
     ensure(!value.chars().any(is_direction_mark), field, "contains a text direction mark")?;

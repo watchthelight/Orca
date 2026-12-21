@@ -44,7 +44,403 @@ fn upcoming(world: &World) -> Vec<ItemId> {
 }
 
 #[test]
-fn a_link_lets_the_guest_in_and_a_code_waits_for_the_host() {
+fn discord_delays_only_the_listener_and_releases_a_disconnected_singer() {
+    use orca_protocol::VoiceMode::*;
+    let mut world = pod();
+    world.run(4000);
+    let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(80) };
+    let tuning = orca_sync::Tuning { offset_ms: 40, ..orca_sync::Tuning::BALANCED };
+    world.guest.set_tuning(tuning);
+    let timeline = world.timeline();
+    world.host_act(mode(Sing)).expect("host sings");
+    world.guest_act(mode(Listen));
+    world.run(1800);
+    assert_eq!(world.guest.follower().voice_delay_ms(), 160);
+    let before = world.apart_ms();
+    world.run(6500);
+    let after = world.apart_ms();
+    println!("host sings: target 200 ms, before {before} ms, after {after} ms");
+    assert!((after - 200).abs() < (before - 200).abs());
+    assert_eq!(i64::from(world.guest.follower().voice_delay_ms()), 160 - world.host_error_ms());
+    assert_eq!(world.host.follower().voice_delay_ms(), 0);
+    assert_eq!(world.timeline(), timeline);
+    assert!((after - 200).abs() < 60, "relative delay {after}");
+    world.guest_act(mode(Sing));
+    world.host_act(mode(Listen)).expect("pass the turn");
+    world.run(3000);
+    assert_eq!(world.guest.follower().voice_delay_ms(), 0);
+    assert_eq!(world.guest.follower().tuning(), &tuning);
+    // The new singer hears the beat 40 ms late due to their manual offset.
+    assert_eq!(world.host.follower().voice_delay_ms(), 200);
+    assert!((world.host_error_ms() + 200).abs() < 60, "host error {}", world.host_error_ms());
+    world.cut();
+    world.run(100);
+    assert_eq!(world.host.follower().voice_delay_ms(), 0);
+    assert_eq!(world.host.session().voices().active, 0);
+}
+
+#[test]
+fn discord_listener_resync_moves_playback_by_the_signed_offset() {
+    use orca_protocol::VoiceMode::*;
+    let mut world = World::new(Manners::LIKE_SPOTIFY, Manners::LIKE_SPOTIFY);
+    world.join();
+    world.add(&[(A, LONG)]);
+    world.run(8000);
+    let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: None };
+    world.host_act(mode(Sing)).expect("host sings");
+    world.guest_act(mode(Listen));
+    world.run(12000);
+    let timeline = world.timeline();
+    for offset_ms in [50, -50, 0] {
+        world.guest.set_tuning(orca_sync::Tuning { offset_ms, ..Default::default() });
+        let effects = world.guest.resync(world.guest_now());
+        world.guest_effects(effects);
+        world.run(4000);
+        let target = 120 + i64::from(offset_ms);
+        let gap = world.apart_ms();
+        println!("manual {offset_ms}, target {target}, simulated gap {gap}");
+        assert!(gap.abs_diff(target) <= 40);
+        assert_eq!(world.guest.follower().tuning().offset_ms, offset_ms);
+        assert_eq!(world.timeline(), timeline);
+    }
+}
+
+#[test]
+fn discord_output_estimates_and_confirmation_follow_the_active_singer() {
+    use orca_protocol::VoiceMode::*;
+    for host_sings in [false, true] {
+        let mut world = World::new(Manners::LIKE_SPOTIFY, Manners::LIKE_SPOTIFY);
+        world.join();
+        world.add(&[(A, LONG)]);
+        world.run(8000);
+        let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(80) };
+        world.host_act(mode(if host_sings { Sing } else { Listen })).expect("host");
+        world.guest_act(mode(if host_sings { Listen } else { Sing }));
+        assert_ne!(world.host.voice_synced(world.now), Some(true));
+        for _ in 0..8 {
+            world.host.set_voice_output(world.now, if host_sings { 125 } else { 0 }, 0);
+            world.guest.set_voice_output(world.guest_now(), if host_sings { 0 } else { 125 }, 0);
+            world.run(3000);
+        }
+        let gap = if host_sings { world.apart_ms() } else { -world.apart_ms() };
+        let synced =
+            (world.host.voice_synced(world.now), world.guest.voice_synced(world.guest_now()));
+        println!("host sings {host_sings}, target 285, gap {gap}, confirmed {synced:?}");
+        assert!(gap.abs_diff(285) <= 40);
+        assert_eq!(synced, (Some(true), Some(true)));
+        world.run(26000);
+        let gap = if host_sings { world.apart_ms() } else { -world.apart_ms() };
+        assert!(gap.abs_diff(160) <= 40, "expired gap {gap}");
+        world.guest_act(mode(Off));
+        world.run(1000);
+        assert_eq!(world.host.voice_synced(world.now), None);
+        assert_eq!(world.guest.voice_synced(world.guest_now()), None);
+    }
+}
+
+#[test]
+fn discord_verifies_both_players_as_receiver_delay_rises_and_falls() {
+    use orca_protocol::VoiceMode::*;
+    for host_sings in [true, false] {
+        let mut w = World::new(Manners::LIKE_SPOTIFY, Manners::LIKE_SPOTIFY);
+        w.join();
+        w.add(&[(A, LONG)]);
+        w.run(8000);
+        let choose = |singing| Action::Voice {
+            mode: Some(if singing { Sing } else { Listen }),
+            ping_ms: Some(if singing { 30 } else { 50 }),
+        };
+        w.host_act(choose(host_sings)).expect("host role");
+        w.guest_act(choose(!host_sings));
+        let timeline = w.timeline();
+        // Measured gap includes the voice path plus the two output terms.
+        // 40 framing + (30 + 50) / 2 + 125 singer - 20 listener = 185.
+        for buffer in [40, 940, 40] {
+            for _ in 0..8 {
+                w.host.set_voice_output(w.now, 125, -20);
+                w.guest.set_voice_output(w.guest_now(), 125, -20);
+                w.host.voice_scan(Some(if host_sings { 30 } else { 50 }), true, true);
+                w.guest.voice_scan(Some(if host_sings { 50 } else { 30 }), true, true);
+                w.host.set_voice_buffer(Some(if host_sings { 800 } else { buffer }));
+                w.guest.set_voice_buffer(Some(if host_sings { buffer } else { 800 }));
+                w.run(3000);
+            }
+            let gap = if host_sings { w.apart_ms() } else { -w.apart_ms() };
+            println!("host sings {host_sings}, buffer {buffer}, gap {gap}");
+            assert!(gap.abs_diff(185 + i64::from(buffer)) <= 40);
+            assert_eq!(w.host.voice_synced(w.now), Some(true));
+            assert_eq!(w.guest.voice_synced(w.guest_now()), Some(true));
+            assert!(w.host.voice_complete(w.now) && w.guest.voice_complete(w.guest_now()));
+            assert_eq!(w.timeline(), timeline);
+        }
+        // Player positions still agree but the listener lost Call Debug.
+        w.host.voice_scan(Some(if host_sings { 30 } else { 50 }), true, false);
+        w.guest.voice_scan(Some(if host_sings { 50 } else { 30 }), true, false);
+        w.run(2500);
+        assert!(!w.host.voice_complete(w.now) && !w.guest.voice_complete(w.guest_now()));
+    }
+}
+
+fn error_summary(mut v: Vec<i64>) -> (usize, i64, i64, i64) {
+    v.sort_unstable();
+    let n = v.len();
+    (n, i64::midpoint(v[(n - 1) / 2], v[n / 2]), v[(n * 95).div_ceil(100) - 1], v[n - 1])
+}
+
+#[test]
+fn discord_tracks_singers_ahead_and_behind_across_jitter_and_seek_costs() {
+    use orca_protocol::VoiceMode::*;
+    let mut errors = [Vec::new(), Vec::new()];
+    for host_sings in [false, true] {
+        for play_us in [45_000, 85_000, 135_000, 195_000, 245_000] {
+            for seek_playing_us in [60_000, 110_000, 150_000] {
+                for jitter_us in [4_000, 30_000] {
+                    for (i, bucket) in errors.iter_mut().enumerate() {
+                        let singer = Manners { play_us, ..Manners::LIKE_SPOTIFY };
+                        let listener = Manners { seek_playing_us, ..Manners::LIKE_SPOTIFY };
+                        let mut world = if host_sings {
+                            World::new(singer, listener)
+                        } else {
+                            World::new(listener, singer)
+                        };
+                        world.hide_voice_timing = i == 0;
+                        world.link.jitter_us = jitter_us;
+                        world.late_us = 4_000;
+                        world.host.set_seek_lead_guess(105);
+                        world.guest.set_seek_lead_guess(105);
+                        world.join();
+                        world.add(&[(A, LONG)]);
+                        world.run(8000);
+                        let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(80) };
+                        world.host_act(mode(if host_sings { Sing } else { Listen })).expect("host");
+                        world.guest_act(mode(if host_sings { Listen } else { Sing }));
+                        world.run(15000);
+                        let gap = if host_sings { world.apart_ms() } else { -world.apart_ms() };
+                        bucket.push((gap - 160).abs());
+                    }
+                }
+            }
+        }
+    }
+    let measures = errors.map(error_summary);
+    println!("cases, median, p95, max (ms), network only and with player reports: {measures:?}");
+    assert!(measures[1].1 < measures[0].1);
+    assert!(measures[1].2 < measures[0].2);
+}
+
+#[test]
+fn discord_handles_asymmetry_and_changing_seek_costs_without_constant_seeks() {
+    use orca_protocol::VoiceMode::*;
+    let mut errors = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    let mut clock_errors = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    let mut most = 0;
+    for host_sings in [false, true] {
+        for up_us in [12_000, 45_000, 82_000] {
+            for phase in 0..4 {
+                for (i, bucket) in errors.iter_mut().enumerate() {
+                    let mut world = World::new(Manners::LIKE_SPOTIFY, Manners::LIKE_SPOTIFY);
+                    world.hide_voice_timing = i == 0;
+                    world.exact_clock = i == 2;
+                    world.link.up_us = up_us;
+                    world.link.down_us = 95_000 - up_us;
+                    world.link.jitter_us = 15_000;
+                    world.late_us = 5_000;
+                    world.host.set_seek_lead_guess(180);
+                    world.guest.set_seek_lead_guess(180);
+                    world.join();
+                    world.add(&[(A, LONG)]);
+                    world.run(8000);
+                    world.host_deck.given.clear();
+                    world.guest_deck.given.clear();
+                    let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(100) };
+                    world.host_act(mode(if host_sings { Sing } else { Listen })).expect("host");
+                    world.guest_act(mode(if host_sings { Listen } else { Sing }));
+                    for second in 0..60 {
+                        // Independent local references with a combined 5 ms residual bias.
+                        // First available after two checks. Refresh after 32 seconds.
+                        if i == 3 && matches!(second, 9 | 41) {
+                            let host = orca_protocol::clock::UtcAnchor {
+                                unix_zero_us: 1_700_000_000_000_000,
+                                measured_us: world.now,
+                                uncertainty_us: 10_000,
+                            };
+                            world.host.set_utc(Some(host));
+                            world.guest.set_utc(Some(orca_protocol::clock::UtcAnchor {
+                                unix_zero_us: host.unix_zero_us - world.ahead + 5000,
+                                measured_us: world.guest_now(),
+                                ..host
+                            }));
+                        }
+                        let cost = [115_000, 152_000, 203_000, 240_000][(phase + second) % 4];
+                        world.host_deck.manners.seek_playing_us = cost;
+                        world.guest_deck.manners.seek_playing_us = cost;
+                        world.run(1000);
+                        if second >= 10 {
+                            let gap = if host_sings { world.apart_ms() } else { -world.apart_ms() };
+                            bucket.push((gap - 180).abs());
+                            let host =
+                                world.guest.session().host_time(world.guest_now()).expect("clock");
+                            clock_errors[i]
+                                .push(i64::try_from(host.abs_diff(world.now)).expect("us"));
+                        }
+                    }
+                    let commands =
+                        if host_sings { &world.guest_deck.given } else { &world.host_deck.given };
+                    most = most.max(commands.len());
+                    // Initial delay, singer adjustment and the normal limit of four corrections.
+                    assert!(commands.len() <= 6, "{host_sings} {up_us} {phase} {i} {commands:?}");
+                }
+            }
+        }
+    }
+    let results = errors.map(error_summary);
+    let clocks = clock_errors.map(error_summary);
+    println!("No singer reports / automatic / exact clock / UTC references");
+    println!("clock error, n/median/p95/max (us) {clocks:?}");
+    println!("variable seek costs, n/median/p95/max (ms) {results:?}, most commands {most}");
+    assert_eq!(clocks[2], (1200, 0, 0, 0));
+    assert!(clocks[3].2 < clocks[1].2);
+    assert!(results[3].1 <= results[1].1 && results[3].2 <= results[1].2);
+    assert!(results[3].3 <= 130, "worst transient {:?}", results[3]);
+    assert!(results[1].1 < results[0].1);
+    assert!(results[1].2 < results[0].2);
+}
+
+#[test]
+fn discord_utc_anchors_correct_an_uneven_path_and_expire() {
+    use orca_protocol::{VoiceMode::*, clock::UtcAnchor};
+    let mut world = new();
+    world.link.up_us = 82_000;
+    world.link.down_us = 12_000;
+    world.link.jitter_us = 0;
+    world.join();
+    world.run(3000);
+    let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(40) };
+    let host = UtcAnchor {
+        unix_zero_us: 1_700_000_000_000_000,
+        measured_us: world.now,
+        uncertainty_us: 3000,
+    };
+    let guest = UtcAnchor {
+        unix_zero_us: host.unix_zero_us - world.ahead,
+        measured_us: world.guest_now(),
+        ..host
+    };
+    let estimate = |w: &World| w.guest.session().clock_estimate(w.guest_now()).expect("clock");
+    world.host.set_utc(Some(host));
+    world.guest.set_utc(Some(guest));
+    world.host_act(mode(Sing)).expect("singer");
+    world.run(2000);
+    assert!(!world.guest.session().wants_utc());
+    assert!(world.guest.session().host_status().expect("report").utc_anchor.is_none());
+    assert!(!estimate(&world).utc_checked);
+    let error =
+        |w: &World| w.guest.session().host_time(w.guest_now()).expect("host time").abs_diff(w.now);
+    assert_eq!(error(&world), 35_000);
+    world.guest_act(mode(Listen));
+    world.run(2000);
+    assert!(world.guest.session().wants_utc());
+    assert!(estimate(&world).utc_checked);
+    assert_eq!(error(&world), 0);
+    world.run(76000);
+    assert!(!estimate(&world).utc_checked);
+    assert_eq!(error(&world), 35_000);
+    world.guest_act(mode(Off));
+    assert!(!world.guest.session().wants_utc());
+}
+
+#[test]
+fn discord_lead_is_sent_only_to_capable_listeners() {
+    use orca_protocol::VoiceMode::*;
+    let mut world = pod();
+    let mut hello = world
+        .sent_up
+        .iter()
+        .find_map(|message| match message {
+            GuestMessage::Hello(hello) => Some(hello.clone()),
+            _ => None,
+        })
+        .expect("hello");
+    hello.minor = orca_protocol::MINOR_VOICE;
+    let key = [56; 32];
+    assert_eq!(world.host.knock(world.now, key, &hello).0, Door::Proof);
+    assert_eq!(world.host.proof(world.now, key, &hello, Proven::Link).0, Door::Open);
+    let mode = |mode| Action::Voice { mode: Some(mode), ping_ms: Some(40) };
+    world.host_act(mode(Sing)).expect("singer");
+    let legacy = ParticipantId::ALL[2];
+    let generation = world.timeline().generation;
+    let listen = || {
+        GuestMessage::Intent(orca_protocol::Intent {
+            op: orca_protocol::OpId::random(),
+            base_rev: 0,
+            generation,
+            action: mode(Listen),
+        })
+    };
+    world.host.receive(world.now, legacy, listen());
+    assert!(world.host.session().voices().seats.iter().any(|s| s.who == legacy));
+    let mut status = *world.guest.session().host_status().expect("report");
+    status.utc_anchor = Some(orca_protocol::clock::UtcAnchor {
+        unix_zero_us: 1_700_000_000_000_000,
+        measured_us: world.now,
+        uncertainty_us: 2000,
+    });
+    status.singer_lead_ms = Some(-55);
+    status.voice_timing =
+        Some(orca_protocol::VoiceTiming { output_ms: 125, synced: true, check: None });
+    let recipients = |world: &World| {
+        world
+            .host
+            .session()
+            .report(status)
+            .into_iter()
+            .filter_map(|out| match out {
+                HostOutput::Send(To::One(id), HostMessage::Status(s)) => {
+                    assert_eq!(s.voice_timing.is_some(), s.singer_lead_ms.is_some());
+                    assert_eq!(s.utc_anchor.is_some(), s.singer_lead_ms.is_some());
+                    s.singer_lead_ms.map(|_| id)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(recipients(&world).is_empty());
+    // Apply this directly so the simulated transport still has a single guest.
+    world.host.receive(world.now, ParticipantId::GUEST, listen());
+    assert_eq!(recipients(&world), [ParticipantId::GUEST]);
+}
+
+#[test]
+fn discord_turns_are_never_sent_to_an_older_guest() {
+    let mut world = pod();
+    let mut hello = world
+        .sent_up
+        .iter()
+        .find_map(|message| match message {
+            GuestMessage::Hello(hello) => Some(hello.clone()),
+            _ => None,
+        })
+        .expect("hello");
+    hello.minor = 9;
+    let key = [55; 32];
+    assert_eq!(world.host.knock(world.now, key, &hello).0, Door::Proof);
+    assert_eq!(world.host.proof(world.now, key, &hello, Proven::Link).0, Door::Open);
+    let (_, effects) = world.host.act(
+        world.now,
+        Action::Voice { mode: Some(orca_protocol::VoiceMode::Sing), ping_ms: None },
+    );
+    let updates = effects
+        .iter()
+        .filter_map(|e| match e {
+            HostEffect::Session(HostOutput::Send(to, HostMessage::Voices(_))) => Some(*to),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(updates, [To::One(ParticipantId::GUEST)]);
+}
+
+#[test]
+fn a_link_joins_automatically_and_a_code_waits_when_approval_is_enabled() {
     let mut world = new();
     world.add(&[(A, LONG), (B, LONG)]);
     world.run(3_000);
@@ -56,6 +452,7 @@ fn a_link_lets_the_guest_in_and_a_code_waits_for_the_host() {
     assert_eq!(world.guest.session().timeline(), Some(world.timeline()));
 
     let mut world = new();
+    world.host.set_confirm_everyone(true);
     world.proven = Proven::Code;
     world.dial(Some(Proof([3; 32])));
     world.run(500);
@@ -75,6 +472,7 @@ fn the_host_can_say_no_or_nothing_and_a_proof_that_opens_nothing_is_refused() {
     };
 
     let mut world = new();
+    world.host.set_confirm_everyone(true);
     world.proven = Proven::Code;
     world.dial(Some(Proof([3; 32])));
     world.run(500);
@@ -84,6 +482,7 @@ fn the_host_can_say_no_or_nothing_and_a_proof_that_opens_nothing_is_refused() {
     assert!(world.host.session().guests().is_empty());
 
     let mut world = new();
+    world.host.set_confirm_everyone(true);
     world.proven = Proven::Code;
     world.dial(Some(Proof([3; 32])));
     world.run(u64::from(ANSWER_MS) + 2_000);
@@ -292,6 +691,88 @@ fn a_guest_without_the_right_is_told_no() {
     assert!(same_queue(&world));
     let view = world.guest.session().view(world.guest_now()).expect("joined");
     assert_eq!(view.upcoming().count(), 2);
+}
+
+const E: ItemId = ItemId::from_u128(0xE5);
+
+/// A Pod of the host's B and C and the guest's D and E to come, A playing.
+fn two_people_in_the_queue() -> World {
+    let mut world = pod();
+    let guest_adds = |id: ItemId| Action::Add {
+        items: vec![NewItem { id, track: track("The guest's", LONG), note: None }],
+        place: Place::End,
+    };
+    world.guest_act(guest_adds(D));
+    world.guest_act(guest_adds(E));
+    world.run(500);
+    assert_eq!(upcoming(&world), [B, C, D, E]);
+    world.answers.clear();
+    world
+}
+
+#[test]
+fn a_guest_balances_the_queue_and_both_hold_the_order_the_host_worked_out() {
+    let mut world = two_people_in_the_queue();
+    let rev = world.host.session().queue().rev();
+    let balance = world.guest_act(Action::Balance);
+    world.run(500);
+    assert_eq!(world.answers, [(balance, Outcome::Applied, None)]);
+    // The host's first upcoming track stays first, and the two take turns.
+    assert_eq!(upcoming(&world), [B, D, C, E]);
+    assert_eq!(world.host.session().queue().rev(), rev + 1);
+    assert!(same_queue(&world));
+    // Both sides know who pressed it: the event says so.
+    let by = Some((rev + 1, ParticipantId::GUEST));
+    assert_eq!(world.host.session().reordered(), by);
+    assert_eq!(world.guest.session().reordered(), by);
+
+    // Balanced already: the host says it did nothing, and the revision stays.
+    world.answers.clear();
+    let again = world.guest_act(Action::Balance);
+    world.run(500);
+    assert_eq!(world.answers, [(again, Outcome::Noop, None)]);
+    assert_eq!(world.host.session().queue().rev(), rev + 1);
+    assert!(same_queue(&world));
+}
+
+#[test]
+fn the_hosts_own_balance_reaches_the_guest_as_the_reordered_event() {
+    let mut world = two_people_in_the_queue();
+    let result = world.host_act(Action::Balance);
+    assert_eq!(result, Ok(Outcome::Applied));
+    world.run(500);
+    assert_eq!(upcoming(&world), [B, D, C, E]);
+    assert!(same_queue(&world));
+    // The host's own press is the host's seat.
+    assert_eq!(world.guest.session().reordered().map(|(_, who)| who), Some(ParticipantId::HOST));
+}
+
+#[test]
+fn a_locked_queue_refuses_the_balance_and_nothing_moves() {
+    let mut world = two_people_in_the_queue();
+    let permissions = Permissions { queue: false, playback: true };
+    let effects = world.host.set_permissions(world.now, permissions);
+    world.host_effects(effects);
+    world.run(200);
+    let before = upcoming(&world);
+    let balance = world.guest_act(Action::Balance);
+    world.run(500);
+    assert_eq!(world.answers, [(balance, Outcome::Rejected, Some(RejectReason::NotAllowed))]);
+    assert_eq!(upcoming(&world), before);
+    assert!(same_queue(&world));
+}
+
+/// What a host of minor 8 or less does with the word `balance`: it reads it as an action it
+/// does not know and says `invalid`, changing nothing. This build's `Action::Unknown` is the
+/// same arm, so the guest of 3.0 asks only a host of minor 9 (`knows_balance`).
+#[test]
+fn an_action_the_host_does_not_know_changes_nothing_and_is_invalid() {
+    let mut world = two_people_in_the_queue();
+    let before = upcoming(&world);
+    let unknown = world.guest_act(Action::Unknown);
+    world.run(500);
+    assert_eq!(world.answers, [(unknown, Outcome::Rejected, Some(RejectReason::Invalid))]);
+    assert_eq!(upcoming(&world), before);
 }
 
 #[test]

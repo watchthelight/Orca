@@ -146,6 +146,7 @@ pub async fn discover() -> Vec<Presence> {
     }
     out.push(web_presence(ProviderKind::YoutubeMusic).await);
     out.push(web_presence(ProviderKind::AppleMusic).await);
+    out.push(web_presence(ProviderKind::SoundCloud).await);
     out.push(qobuz_presence(programs.as_deref().unwrap_or_default()).await);
     out
 }
@@ -176,7 +177,7 @@ async fn qobuz_presence(programs: &[String]) -> Presence {
     Presence { provider, state, session_id: None, detail: None }
 }
 
-/// How far a player that is a web page is within reach (YouTube Music, Apple Music). It runs
+/// How far a player that is a web page is within reach (YouTube Music, Apple Music, SoundCloud). It runs
 /// in a browser window of Orca's, and is told apart by its page on the debugging port, never by
 /// a program name or a media session that other browser windows share.
 async fn web_presence(provider: ProviderKind) -> Presence {
@@ -259,10 +260,14 @@ const BEHIND_LOOK: Duration = Duration::from_millis(30);
 /// process Orca started, since other browser windows share the program's name.
 fn owner_of(provider: ProviderKind, process: Option<u32>) -> Option<raw::Owner<'static>> {
     match (provider, process) {
-        (ProviderKind::YoutubeMusic | ProviderKind::AppleMusic, Some(process)) => {
-            Some(raw::Owner::Process(process))
-        }
-        (ProviderKind::YoutubeMusic | ProviderKind::AppleMusic, None) => None,
+        (
+            ProviderKind::YoutubeMusic | ProviderKind::AppleMusic | ProviderKind::SoundCloud,
+            Some(process),
+        ) => Some(raw::Owner::Process(process)),
+        (
+            ProviderKind::YoutubeMusic | ProviderKind::AppleMusic | ProviderKind::SoundCloud,
+            None,
+        ) => None,
         _ => program(provider).map(raw::Owner::Program),
     }
 }
@@ -389,15 +394,31 @@ async fn launch_qobuz() -> Result<Option<u32>, LaunchError> {
 /// in the player's own profile, with its debugging port. A window that is open already is left
 /// as it is; a second start would open a second window in the same browser.
 async fn launch_web(provider: ProviderKind) -> Result<Option<u32>, LaunchError> {
-    if attach::reachable(provider).await {
+    if attach::web_open(provider).await.map_err(|e| LaunchError::Failed(e.to_string()))? {
         return Ok(None);
     }
     let path = attach::program_path(provider)
         .ok_or_else(|| LaunchError::Failed("Microsoft Edge was not found".into()))?;
     let arguments = attach::arguments(provider)
         .ok_or_else(|| LaunchError::Failed("no folder for the window's profile".into()))?;
+    let pid = raw::start_program(&path, &arguments)
+        .map_err(|error| LaunchError::Failed(error.to_string()))?;
+    raw::web_started(provider, pid);
+    Ok(Some(pid))
+}
+
+/// Opens Liminal's window (attach/liminal_window.rs): Edge in app mode, in a profile of Orca's
+/// own, with its debugging port. A window that is open already is left as it is.
+pub async fn open_liminal_window() -> Result<(), LaunchError> {
+    if attach::liminal_window::reachable().await {
+        return Ok(());
+    }
+    let path = attach::liminal_window::program()
+        .ok_or_else(|| LaunchError::Failed("Microsoft Edge was not found".into()))?;
+    let arguments = attach::liminal_window::arguments()
+        .ok_or_else(|| LaunchError::Failed("no folder for the window's profile".into()))?;
     raw::start_program(&path, &arguments)
-        .map(Some)
+        .map(|_| ())
         .map_err(|error| LaunchError::Failed(error.to_string()))
 }
 
@@ -405,15 +426,9 @@ async fn launch_web(provider: ProviderKind) -> Result<Option<u32>, LaunchError> 
 /// playing, so it is only done when the listener asks for it.
 pub async fn restart(provider: ProviderKind) -> Result<(), LaunchError> {
     if attach::web_page(provider).is_some() {
-        // Only the browser Orca opened is closed, through its own port. It closes as a browser
-        // does when its last window is closed, so what it keeps (the sign-in) is written first.
-        if attach::close_browser(provider).await.is_ok() {
-            for _ in 0..40 {
-                if !attach::reachable(provider).await {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(150)).await;
-            }
+        match attach::close_browser(provider).await {
+            Ok(()) | Err(attach::AttachError::Closed | attach::AttachError::Wrong(_)) => {}
+            Err(error) => return Err(LaunchError::Failed(error.to_string())),
         }
         return launch(provider).await;
     }

@@ -1,0 +1,802 @@
+{
+ "at": "2026-12-15T03:06:14.688Z",
+ "what": "measure",
+ "scaling": "emulated (Emulation.setDeviceMetricsOverride)",
+ "measure": {
+  "friends": {
+   "current": {
+    "paneHeight": 560,
+    "requestScroll": 12,
+    "firstFriendScroll": 180,
+    "acceptScroll": 12,
+    "joinScroll": 138,
+    "makeCodeScroll": 0,
+    "addFieldScroll": 0,
+    "copyScrollAfterMake": 0,
+    "clicks": {
+     "accept": 1,
+     "copyCode": 2,
+     "joinKai": 1
+    },
+    "beforeOpenTop": 1104,
+    "friendPageTop": 0,
+    "afterBackTop": 0,
+    "focusAfterBack": "BODY",
+    "emptyAddFieldScroll": 0,
+    "emptyAddFieldTop": 444,
+    "failRetry": false,
+    "failText": [
+     "Couldn't reach the report service. Check your connection and try again."
+    ]
+   },
+   "a": {
+    "paneHeight": 560,
+    "requestScroll": 0,
+    "firstFriendScroll": 0,
+    "acceptScroll": 0,
+    "joinScroll": 0,
+    "makeCodeScroll": 856,
+    "addFieldScroll": 740,
+    "copyScrollAfterMake": 0,
+    "clicks": {
+     "accept": 1,
+     "copyCode": 2,
+     "joinKai": 1
+    },
+    "beforeOpenTop": 898,
+    "friendPageTop": 0,
+    "afterBackTop": 898,
+    "focusAfterBack": "Open Teo",
+    "emptyAddFieldScroll": 0,
+    "emptyAddFieldTop": 112,
+    "failRetry": true,
+    "failText": [
+     "Couldn't reach the report service. Check your connection and try again."
+    ]
+   },
+   "b": {
+    "paneHeight": 560,
+    "requestScroll": 0,
+    "firstFriendScroll": 0,
+    "acceptScroll": 0,
+    "joinScroll": 0,
+    "makeCodeScroll": 0,
+    "addFieldScroll": 0,
+    "copyScrollAfterMake": 0,
+    "clicks": {
+     "accept": 1,
+     "copyCode": 2,
+     "joinKai": 1
+    },
+    "beforeOpenTop": 956,
+    "friendPageTop": 0,
+    "afterBackTop": 956,
+    "focusAfterBack": "Open Teo",
+    "emptyAddFieldScroll": 0,
+    "emptyAddFieldTop": 112,
+    "failRetry": true,
+    "failText": [
+     "Couldn't reach the report service. Check your connection and try again."
+    ]
+   }
+  },
+  "words": {
+   "current": {
+    "alone": {
+     "said": [
+      "Saved",
+      "Saved."
+     ],
+     "moved": [
+      24,
+      24,
+      24
+     ],
+     "keptName": "Trestle at the window"
+    },
+    "inPod": {
+     "said": [
+      "Saved",
+      "Saved. The people in your Pod see it now."
+     ],
+     "moved": [
+      24,
+      24,
+      24
+     ],
+     "keptName": "Trestle at the window"
+    },
+    "refused": {
+     "said": [
+      "Saved on this computer, but this Pod didn't take it (the host didn't answer in time). It shows in your next Pod."
+     ],
+     "moved": [
+      40,
+      40,
+      40
+     ],
+     "keptName": "Trestle at the window"
+    },
+    "helpWords": {
+     "profile": 26,
+     "player": 29,
+     "sky": 46,
+     "friends": 21,
+     "privacy": 112,
+     "updates": 35,
+     "help": 23,
+     "friendSettings": 107
+    }
+   },
+   "a": {
+    "alone": {
+     "said": [
+      "Saved. It shows from your next Pod."
+     ],
+     "moved": [],
+     "keptName": "Trestle at the window"
+    },
+    "inPod": {
+     "said": [
+      "Saved. The people in this Pod see it now."
+     ],
+     "moved": [],
+     "keptName": "Trestle at the window"
+    },
+    "refused": {
+     "said": [
+      "Saved on this computer. This Pod kept your old name (the host didn't answer in time). The new one shows from your next Pod."
+     ],
+     "moved": [],
+     "keptName": "Trestle at the window"
+    },
+    "helpWords": {
+     "profile": 27,
+     "player": 25,
+     "sky": 28,
+     "friends": 21,
+     "privacy": 74,
+     "updates": 19,
+     "help": 23,
+     "friendSettings": 83
+    }
+   },
+   "b": {
+    "alone": {
+     "said": [
+      "Saved. Shows from your next Pod."
+     ],
+     "moved": [],
+     "keptName": "Trestle at the window"
+    },
+    "inPod": {
+     "said": [
+      "Saved. Your Pod sees it now."
+     ],
+     "moved": [],
+     "keptName": "Trestle at the window"
+    },
+    "refused": {
+     "said": [
+      "Saved here, not in this Pod (the host didn't answer in time). Shows from your next Pod."
+     ],
+     "moved": [],
+     "keptName": "Trestle at the window"
+    },
+    "helpWords": {
+     "profile": 5,
+     "player": 9,
+     "sky": 7,
+     "friends": 11,
+     "privacy": 58,
+     "updates": 6,
+     "help": 7,
+     "friendSettings": 54
+    }
+   }
+  },
+  "proportions": {
+   "current": {
+    "880x600": {
+     "profile": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "player": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "sky": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 5,
+      "controlsInView": 5
+     },
+     "friends": {
+      "scrollHeight": 1664,
+      "clientHeight": 560,
+      "controls": 32,
+      "controlsInView": 5
+     },
+     "privacy": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "updates": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 2,
+      "controlsInView": 2
+     },
+     "help": {
+      "scrollHeight": 611,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     }
+    },
+    "1100x740": {
+     "profile": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "player": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "sky": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 5,
+      "controlsInView": 5
+     },
+     "friends": {
+      "scrollHeight": 1664,
+      "clientHeight": 700,
+      "controls": 32,
+      "controlsInView": 9
+     },
+     "privacy": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "updates": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 2,
+      "controlsInView": 2
+     },
+     "help": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     }
+    },
+    "1600x900": {
+     "profile": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "player": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "sky": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 5,
+      "controlsInView": 5
+     },
+     "friends": {
+      "scrollHeight": 1664,
+      "clientHeight": 860,
+      "controls": 32,
+      "controlsInView": 12
+     },
+     "privacy": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "updates": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 2,
+      "controlsInView": 2
+     },
+     "help": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     }
+    },
+    "sky": {
+     "fieldNames": [],
+     "groupTops": [
+      112
+     ],
+     "locateTop": 280
+    },
+    "alignment": {
+     "sideTitleTop": 64,
+     "paneHeadingTop": 64,
+     "paneHeadingLeft": 232,
+     "listTop": 112
+    }
+   },
+   "a": {
+    "880x600": {
+     "profile": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "player": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "sky": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 5,
+      "controlsInView": 5
+     },
+     "friends": {
+      "scrollHeight": 1656,
+      "clientHeight": 560,
+      "controls": 32,
+      "controlsInView": 5
+     },
+     "privacy": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "updates": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 2,
+      "controlsInView": 2
+     },
+     "help": {
+      "scrollHeight": 595,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     }
+    },
+    "1100x740": {
+     "profile": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "player": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "sky": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 5,
+      "controlsInView": 5
+     },
+     "friends": {
+      "scrollHeight": 1656,
+      "clientHeight": 700,
+      "controls": 32,
+      "controlsInView": 9
+     },
+     "privacy": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "updates": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 2,
+      "controlsInView": 2
+     },
+     "help": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     }
+    },
+    "1600x900": {
+     "profile": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "player": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "sky": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 5,
+      "controlsInView": 5
+     },
+     "friends": {
+      "scrollHeight": 1656,
+      "clientHeight": 860,
+      "controls": 32,
+      "controlsInView": 12
+     },
+     "privacy": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "updates": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 2,
+      "controlsInView": 2
+     },
+     "help": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     }
+    },
+    "sky": {
+     "fieldNames": [
+      "Latitude",
+      "Longitude"
+     ],
+     "groupTops": [
+      112,
+      332
+     ],
+     "locateTop": 216
+    },
+    "alignment": {
+     "sideTitleTop": 64,
+     "paneHeadingTop": 64,
+     "paneHeadingLeft": 232,
+     "listTop": 112
+    }
+   },
+   "b": {
+    "880x600": {
+     "profile": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "player": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "sky": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 5,
+      "controlsInView": 5
+     },
+     "friends": {
+      "scrollHeight": 1672,
+      "clientHeight": 560,
+      "controls": 32,
+      "controlsInView": 5
+     },
+     "privacy": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "updates": {
+      "scrollHeight": 560,
+      "clientHeight": 560,
+      "controls": 2,
+      "controlsInView": 2
+     },
+     "help": {
+      "scrollHeight": 611,
+      "clientHeight": 560,
+      "controls": 4,
+      "controlsInView": 4
+     }
+    },
+    "1100x740": {
+     "profile": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "player": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "sky": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 5,
+      "controlsInView": 5
+     },
+     "friends": {
+      "scrollHeight": 1672,
+      "clientHeight": 700,
+      "controls": 32,
+      "controlsInView": 7
+     },
+     "privacy": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "updates": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 2,
+      "controlsInView": 2
+     },
+     "help": {
+      "scrollHeight": 700,
+      "clientHeight": 700,
+      "controls": 4,
+      "controlsInView": 4
+     }
+    },
+    "1600x900": {
+     "profile": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "player": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "sky": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 5,
+      "controlsInView": 5
+     },
+     "friends": {
+      "scrollHeight": 1672,
+      "clientHeight": 860,
+      "controls": 32,
+      "controlsInView": 12
+     },
+     "privacy": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     },
+     "updates": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 2,
+      "controlsInView": 2
+     },
+     "help": {
+      "scrollHeight": 860,
+      "clientHeight": 860,
+      "controls": 4,
+      "controlsInView": 4
+     }
+    },
+    "sky": {
+     "fieldNames": [
+      "Latitude",
+      "Longitude"
+     ],
+     "groupTops": [
+      120,
+      348
+     ],
+     "locateTop": 224
+    },
+    "alignment": {
+     "sideTitleTop": 64,
+     "paneHeadingTop": 64,
+     "paneHeadingLeft": 232,
+     "listTop": 112
+    }
+   }
+  },
+  "motion": {
+   "current": {
+    "keys": {
+     "frames": 46,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 3,
+     "framesWithTwoLayers": 11,
+     "biggestGlideStep": 16.6,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 3,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    },
+    "mouse": {
+     "frames": 43,
+     "longFrames": 2,
+     "worstFrame": 31,
+     "mostLayers": 2,
+     "framesWithTwoLayers": 11,
+     "biggestGlideStep": 25.3,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 19,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    },
+    "keysReduced": {
+     "frames": 47,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 1,
+     "framesWithTwoLayers": 0,
+     "biggestGlideStep": 76,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 4,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    },
+    "mouseReduced": {
+     "frames": 47,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 1,
+     "framesWithTwoLayers": 0,
+     "biggestGlideStep": 114,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 17,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    }
+   },
+   "a": {
+    "keys": {
+     "frames": 46,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 1,
+     "framesWithTwoLayers": 0,
+     "biggestGlideStep": 27,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 4,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    },
+    "mouse": {
+     "frames": 46,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 1,
+     "framesWithTwoLayers": 0,
+     "biggestGlideStep": 40.5,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 16,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    },
+    "keysReduced": {
+     "frames": 47,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 1,
+     "framesWithTwoLayers": 0,
+     "biggestGlideStep": 38,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 5,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    },
+    "mouseReduced": {
+     "frames": 46,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 1,
+     "framesWithTwoLayers": 0,
+     "biggestGlideStep": 114,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 19,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    }
+   },
+   "b": {
+    "keys": {
+     "frames": 46,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 1,
+     "framesWithTwoLayers": 0,
+     "biggestGlideStep": 38,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 4,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    },
+    "mouse": {
+     "frames": 46,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 1,
+     "framesWithTwoLayers": 0,
+     "biggestGlideStep": 114,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 9,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    },
+    "keysReduced": {
+     "frames": 47,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 1,
+     "framesWithTwoLayers": 0,
+     "biggestGlideStep": 38,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 3,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    },
+    "mouseReduced": {
+     "frames": 46,
+     "longFrames": 0,
+     "worstFrame": 16,
+     "mostLayers": 1,
+     "framesWithTwoLayers": 0,
+     "biggestGlideStep": 114,
+     "glideEnd": 38,
+     "firstSelectedChangeMs": 20,
+     "focusOnSelectedTab": true,
+     "selected": "Music player"
+    }
+   }
+  }
+ }
+}

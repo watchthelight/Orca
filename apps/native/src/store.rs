@@ -29,7 +29,14 @@ pub const SKY_LAT: &str = "sky.lat";
 pub const SKY_LON: &str = "sky.lon";
 pub const SKY_HELD: &str = "sky.held";
 pub const COVER_LIGHT: &str = "cover.light";
+pub const SPOTIFY_QUEUE: &str = "spotify.queue";
 pub const DISCORD: &str = "discord.presence";
+/// The user name of the Liminal profile that is followed (docs/decisions/0027).
+pub const LIMINAL_USER: &str = "liminal.user";
+/// The fronting member stands for the listener in a Pod.
+pub const LIMINAL_FOLLOW: &str = "liminal.follow";
+/// Liminal's own window is read (docs/decisions/0027).
+pub const LIMINAL_SIGN: &str = "liminal.sign";
 
 /// The version whose intro was last shown (`INTRO_VERSION` in profile.ts).
 pub const INTRO_VERSION: &str = "2.0.0";
@@ -166,6 +173,10 @@ impl Store {
     /// The time of day the sun was set to by hand, in minutes after midnight.
     pub fn sky_held(&self) -> Option<f64> {
         let minutes = self.get(SKY_HELD)?.trim().parse::<f64>().ok()?;
+        // Older native builds could round a held midnight up to 1440.
+        if minutes == 1440.0 {
+            return Some(0.0);
+        }
         (minutes.is_finite() && (0.0..1440.0).contains(&minutes)).then_some(minutes)
     }
 }
@@ -190,6 +201,7 @@ pub fn player_id(player: orca_app::players::Player) -> &'static str {
         Player::YoutubeMusic => "youtube_music",
         Player::Qobuz => "qobuz",
         Player::AppleMusic => "apple_music",
+        Player::SoundCloud => "soundcloud",
     }
 }
 

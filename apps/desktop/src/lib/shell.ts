@@ -408,6 +408,8 @@ export function webControlTheme(theme: object): Promise<void> {
 export interface DiscordState {
   available: boolean;
   shown: boolean;
+  retrying: boolean;
+  connection_failed: boolean;
 }
 
 /** What Discord is to show: on or off, and the Pod's head count as [people, seats], or null. */
@@ -543,7 +545,7 @@ export function listedPods(): Promise<ListedPod[]> {
   return invoke<ListedPod[]>("listed_pods");
 }
 
-/** The invitation of a listed Pod. Joining with it asks the host. */
+/** The invitation of a listed Pod. The host chooses whether to approve joins. */
 export function listedAsk(host: string): Promise<string> {
   return invoke<string>("listed_ask", { host });
 }

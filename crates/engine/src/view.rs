@@ -46,6 +46,8 @@ pub enum Stage {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DialFailure {
+    /// The invitation's relay failed HTTPS and the other routes failed too.
+    NoSharedRelay,
     /// The host could not be found or reached.
     Unreachable,
     /// The host did not answer in time.
@@ -61,6 +63,7 @@ pub enum DialFailure {
 impl From<&DialError> for DialFailure {
     fn from(error: &DialError) -> Self {
         match error {
+            DialError::NoSharedRelay => Self::NoSharedRelay,
             DialError::Unreachable(_) => Self::Unreachable,
             DialError::Timeout => Self::Timeout,
             DialError::CodeRejected => Self::CodeRejected,
@@ -237,6 +240,9 @@ pub struct QueueView {
     /// How many changes this side asked for are drawn into this queue without the host's
     /// answer. At zero the queue is the host's own. A host has none.
     pub unanswered: u32,
+    /// Who caused the reorder (a shuffle, a balance) that made this revision, when it is the
+    /// last change and this side heard it as an event.
+    pub reordered_by: Option<ParticipantId>,
 }
 
 /// What the Pod plays.
@@ -324,7 +330,7 @@ pub struct PodState {
     pub away_until_ms: Option<u64>,
     /// What the guest may do.
     pub permissions: Permissions,
-    /// Host: a join by link also needs the host's yes.
+    /// Host: new guests need approval for both links and codes.
     pub confirm_everyone: bool,
     /// Whether this side may react and add notes: always on the host, and on a guest whose host
     /// speaks protocol minor 4 (Orca 2.1).
@@ -340,6 +346,14 @@ pub struct PodState {
     /// Whether this side can ask who has a track before it is queued (Orca 2.5): the host, or
     /// a guest of a host that speaks minor 7.
     pub can_ask: bool,
+    /// Whether this side can ask for the queue to be balanced (Orca 3.0): the host, or a guest
+    /// of a host that speaks minor 9.
+    pub can_balance: bool,
+    pub voices: Option<orca_protocol::Voices>,
+    pub voice_delay_ms: u16,
+    pub voice_synced: Option<bool>,
+    pub voice_complete: bool,
+    pub voice_error_ms: Option<i32>,
     /// This side's open question about tracks that are not queued, and the answers so far.
     pub who_has: Option<crate::asked::WhoHas>,
     /// Whether this side can offer the Pod to a guest, and what stands in the way (Orca 2.5.5).
@@ -407,6 +421,12 @@ impl PodView {
                 chat: Vec::new(),
                 adverts: Vec::new(),
                 can_ask: false,
+                can_balance: false,
+                voices: None,
+                voice_delay_ms: 0,
+                voice_synced: None,
+                voice_complete: false,
+                voice_error_ms: None,
                 who_has: None,
                 can_offer: CanOffer::No,
                 can_host: false,
@@ -484,7 +504,7 @@ pub struct ClockView {
     pub offset_us: i64,
     /// Half the width of the interval the true offset lies in, in microseconds.
     pub uncertainty_us: u64,
-    /// The round trip of the exchange the estimate rests on, in microseconds.
+    /// The median round trip over recent exchanges, in microseconds.
     pub rtt_us: u64,
     /// How fast the two clocks move apart, in parts per billion, once it can be told.
     pub drift_ppb: Option<i64>,
@@ -530,6 +550,8 @@ pub struct PingView {
     pub rtt_last_us: Option<u64>,
     /// How much the round trip varies from one exchange to the next, in microseconds.
     pub jitter_us: Option<u64>,
+    /// Highest minus lowest accepted clock offset in the window, in microseconds.
+    pub offset_span_us: Option<u64>,
 }
 
 impl From<ClockStats> for PingView {
@@ -545,6 +567,7 @@ impl From<ClockStats> for PingView {
             rtt_max_us: stats.rtt_max_us,
             rtt_last_us: stats.rtt_last_us,
             jitter_us: stats.jitter_us,
+            offset_span_us: stats.offset_span_us,
         }
     }
 }
@@ -725,6 +748,8 @@ pub struct Telemetry {
     pub path: Option<PathView>,
     /// Guest: the estimate of the host's clock. The host's clock is the reference and has none.
     pub clock: Option<ClockView>,
+    /// Host has a checked UTC reference, or guest corroborated it with a local reading.
+    pub utc_checked: bool,
     /// Guest: counters of the clock exchange.
     pub pings: Option<PingView>,
     /// How this side's player follows the timeline.

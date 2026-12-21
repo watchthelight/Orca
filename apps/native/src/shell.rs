@@ -173,8 +173,10 @@ pub struct Shell {
     pub last_dialog: Option<(Overlay, Option<Words>)>,
     /// The screens on show, the one that is there and the ones that are leaving.
     pub screens: Crossing<u64>,
+    pub pod_bar: crate::scenes::PodBar,
     /// The pages of Settings, the same.
-    pub pages: Crossing<Pane>,
+    pub pages: Crossing<(Pane, Option<orca_interface::screens::settings_panes::Inner>)>,
+    pub horizon: crate::scenes::Horizon,
     /// The compact player's side: the face on show and the ones leaving.
     pub compact_faces: Crossing<orca_interface::screens::compact::Which>,
 
@@ -210,6 +212,8 @@ pub struct Shell {
     // The Pod.
     pub view: Option<PodView>,
     pub view_at: Instant,
+    /// The lyrics panel: what the window remembers between frames (decision 0029).
+    pub lyrics: crate::lyrics::Follow,
     pub telemetry: Option<Telemetry>,
     pub telemetry_json: Value,
     /// Where the person holds the position knob, until the Pod has followed.
@@ -218,6 +222,7 @@ pub struct Shell {
     pub level: Option<Level>,
     /// The sync settings the person is setting, until the engine reports them back.
     pub draft: Option<(Tuning, Instant)>,
+    sync_commands: Option<tokio::sync::mpsc::UnboundedSender<orca_engine::Command>>,
     /// When a volume was last sent while the knob moved.
     pub volume_sent: Instant,
     pub face: Face,
@@ -280,12 +285,15 @@ pub struct Shell {
     pub more: crate::more::More,
     pub end_pod_for_update: bool,
     pub next_discord: Instant,
+    pub call: crate::discord_call::Monitor,
 
     // The panels beside the stage.
     pub panel: Option<Panel>,
     pub add_tab: Tab,
     pub add_search: Field,
     pub add_note: Field,
+    /// Each opening can ask a different Pod or service, even for the same query.
+    pub add_generation: u64,
     pub finds: crate::finds::Finds,
     pub stock: crate::library::Stock,
     /// The heart on the stage.
@@ -318,6 +326,7 @@ impl Shell {
         dev: Dev,
         marks: Arc<crate::marks::Marks>,
     ) -> Self {
+        core.set_spotify_queue(store.flag(store::SPOTIFY_QUEUE, false));
         let name = store.name();
         let picked = store.player().and_then(player_named);
         let hue = store.hue();
@@ -349,7 +358,9 @@ impl Shell {
             last_panel: None,
             last_dialog: None,
             screens: Crossing::default(),
+            pod_bar: Default::default(),
             pages: Crossing::default(),
+            horizon: Default::default(),
             compact_faces: Crossing::default(),
             version: None,
             statuses: None,
@@ -377,6 +388,7 @@ impl Shell {
             removing: None,
             view: None,
             view_at: now,
+            lyrics: crate::lyrics::Follow::default(),
             telemetry: None,
             telemetry_json: Value::Null,
             face: Face::Invite,
@@ -415,10 +427,12 @@ impl Shell {
             more: crate::more::More::default(),
             end_pod_for_update: false,
             next_discord: Instant::now(),
+            call: Default::default(),
             panel: None,
             add_tab: Tab::Search,
             add_search: Field::new(""),
             add_note: Field::new(""),
+            add_generation: 0,
             finds: crate::finds::Finds::default(),
             stock: crate::library::Stock::default(),
             heart: crate::heart::HeartState::default(),
@@ -430,6 +444,7 @@ impl Shell {
             scrub: None,
             level: None,
             draft: None,
+            sync_commands: None,
             volume_sent: now,
             looker: crate::looker::Looker::default(),
             moved: false,
@@ -448,6 +463,13 @@ impl Shell {
     }
 
     // What derives from the state.
+
+    pub fn remember_player(&mut self, player: Player) {
+        if self.picked != Some(player) {
+            self.picked = Some(player);
+            self.store.set(store::PLAYER, store::player_id(player));
+        }
+    }
 
     /// The player in use: the one chosen, or else the first connected, then the first running,
     /// then Spotify (lib/players.ts, `choose`).
@@ -596,6 +618,18 @@ impl Shell {
         core.spawn(future);
     }
 
+    /// Stamp replies with the panel that issued the request.
+    pub fn spawn_add<F>(&self, work: F)
+    where
+        F: FnOnce(
+            App,
+            Arc<Inbox>,
+            u64,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+    {
+        self.spawn(|core, inbox| work(core, inbox, self.add_generation));
+    }
+
     /// Looks for the players.
     pub fn look(&self) {
         self.spawn(|core, inbox| {
@@ -626,10 +660,7 @@ impl Shell {
 
     /// Tells the friends service who this side is now, while friends are on.
     pub fn tell_friends(&mut self) {
-        let name = self.name.trim().to_owned();
-        if name.is_empty() {
-            return;
-        }
+        let name = self.name.clone();
         let hue = self.store.hue();
         let state = self.core.friends_state();
         if !state.on {
@@ -819,6 +850,8 @@ impl Shell {
         self.chat_seen = 0;
         self.attaching = None;
         self.gaps.chat.reset();
+        self.reacting.clear();
+        self.phone = crate::phone::Phone::default();
     }
 
     /// How each service's sign-in stands.
@@ -899,32 +932,63 @@ impl Shell {
 
     pub fn open_join(&mut self) {
         self.screen = Screen::Join;
+        self.clear_listed();
         self.load_listed();
         self.out.push(Command::Focus(orca_interface::screens::name::keys::FIELD));
     }
 
     pub fn open_friends(&mut self) {
         self.screen = Screen::Friends;
+        self.clear_hosting();
         self.friends_field = Field::new("");
         self.load_friends();
     }
 
-    /// Reads the friends and the requests, when friends are on.
-    pub fn load_friends(&mut self) {
-        self.friends_begin_load();
-        self.friends_on = Some(self.core.friends_state().on);
-        if self.friends_on != Some(true) {
-            self.friends = Friends { on: false, ..Friends::default() };
+    /// Retire both lists and their picture requests when the listener turns
+    /// Friends off or forgets their id. A late reply cannot turn it back on.
+    pub(crate) fn set_friends_enabled(&mut self, on: bool) {
+        self.friends_on = Some(on);
+        self.friends.on = on;
+        if on {
             return;
         }
-        self.friends.on = true;
-        self.spawn(|core, inbox| {
+        self.gaps.friends_read_id += 1;
+        self.gaps.listed_read_id += 1;
+        self.gaps.listed_due = None;
+        self.gaps.friends_due = None;
+        self.friends = Friends::default();
+        self.friend_ids.clear();
+        self.incoming_ids.clear();
+        self.outgoing_ids.clear();
+        self.extras.clear();
+        self.gaps.friend_lines.clear();
+        self.gaps.changed_until = None;
+        self.gaps.reading_after = false;
+        self.gaps.listed = None;
+        self.gaps.listed_ids.clear();
+        self.gaps.list_notice = None;
+        self.more.beyond.friend = None;
+        self.removing = None;
+        self.row.my_id = None;
+        self.row.asked.clear();
+        self.row.friend_notice = None;
+        self.pictures_wanted();
+    }
+
+    /// Reads the friends and the requests, when friends are on.
+    pub fn load_friends(&mut self) {
+        self.set_friends_enabled(self.core.friends_state().on);
+        if !self.friends.on {
+            return;
+        }
+        let read = self.friends_begin_load();
+        self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let page = core
                     .friends_list()
                     .await
                     .and_then(|page| serde_json::to_value(page).map_err(|e| e.to_string()));
-                inbox.post(Msg::Friends(page));
+                inbox.post(Msg::Friends(read, page));
             })
         });
     }
@@ -952,6 +1016,10 @@ impl Shell {
         self.name = value.trim().to_owned();
         self.store.set(store::NAME, self.name.clone());
         self.felt_at("name", "Saved");
+        self.tell_name();
+    }
+
+    pub(crate) fn tell_name(&mut self) {
         self.tell_friends();
         if self.in_live_pod() {
             self.send(json!({"do": "rename", "name": self.name}));
@@ -972,6 +1040,8 @@ impl Shell {
         self.connecting_since = Some(Instant::now());
         self.view = None;
         self.telemetry = None;
+        self.draft = None;
+        self.sync_commands = None;
         self.row.reset();
         self.reset_panels();
         self.open = true;
@@ -1013,9 +1083,9 @@ impl Shell {
         }
         match result {
             Ok(()) => {
-                self.spawn(|core, inbox| {
+                self.spawn(move |core, inbox| {
                     Box::pin(async move {
-                        inbox.post(Msg::Pod(core.pod_view().await.map(Box::new)));
+                        inbox.post(Msg::Pod(turn, core.pod_view().await.map(Box::new)));
                     })
                 });
             }
@@ -1062,6 +1132,8 @@ impl Shell {
         self.open = false;
         self.view = None;
         self.telemetry = None;
+        self.draft = None;
+        self.sync_commands = None;
         self.row.reset();
         self.reset_panels();
         self.quit_asked = false;
@@ -1134,16 +1206,47 @@ impl Shell {
         }
     }
 
+    /// Keep edits and Resync in input order, even when both arrive in the same frame.
+    pub fn send_sync(&mut self, command: orca_engine::Command) {
+        let turn = self.turn;
+        if self.sync_commands.is_none() {
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            self.sync_commands = Some(tx);
+            self.spawn(move |core, inbox| {
+                Box::pin(async move {
+                    while let Some(command) = rx.recv().await {
+                        // A closed window has dropped its sender. Never replay edits in a new Pod.
+                        if rx.is_closed() {
+                            break;
+                        }
+                        if let Err(refusal) = core.pod_command(command).await {
+                            let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
+                            inbox.post(Msg::Declined(turn, said));
+                        }
+                    }
+                })
+            });
+        }
+        if let Some(tx) = &self.sync_commands
+            && tx.send(command).is_err()
+        {
+            self.sync_commands = None;
+            self.say("Could not apply sync settings");
+        }
+    }
+
     /// Asks the Pod for something. A refusal comes back in words.
     pub fn send(&self, command: Value) {
         let Ok(command) = serde_json::from_value::<orca_engine::Command>(command) else {
+            self.inbox.post(Msg::Refused("Could not send that command".into()));
             return;
         };
-        self.spawn(|core, inbox| {
+        let turn = self.turn;
+        self.spawn(move |core, inbox| {
             Box::pin(async move {
                 if let Err(refusal) = core.pod_command(command).await {
                     let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
-                    inbox.post(Msg::Declined(said));
+                    inbox.post(Msg::Declined(turn, said));
                 }
             })
         });
@@ -1159,13 +1262,14 @@ impl Shell {
             return;
         };
         self.reacting.insert(at, Instant::now());
+        let turn = self.turn;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 if let Err(refusal) = core.pod_command(command).await {
                     let said = serde_json::to_value(&refusal).unwrap_or(Value::Null);
-                    inbox.post(Msg::Declined(said));
+                    inbox.post(Msg::Declined(turn, said));
                 }
-                inbox.post(Msg::Reacted(at));
+                inbox.post(Msg::Reacted(turn, at));
             })
         });
     }
@@ -1308,6 +1412,7 @@ impl Shell {
             self.follow(link);
         }
         self.tell_discord();
+        self.watch_call();
     }
 
     fn tell_discord(&mut self) {
@@ -1326,13 +1431,35 @@ impl Shell {
 
     /// One message.
     pub fn handle(&mut self, message: Msg) {
+        match &message {
+            Msg::Pod(turn, _)
+            | Msg::Phone(turn, _)
+            | Msg::Declined(turn, _)
+            | Msg::Reacted(turn, _)
+            | Msg::ChatDone { turn, .. }
+                if *turn != self.turn =>
+            {
+                return;
+            }
+            Msg::Reach { generation, .. }
+            | Msg::Found { generation, .. }
+            | Msg::Added { generation, .. }
+            | Msg::Library(generation, _)
+                if self.panel != Some(Panel::Add) || *generation != self.add_generation =>
+            {
+                return;
+            }
+            _ => {}
+        }
         match message {
             Msg::Event(event) => self.event(event),
+            Msg::Call(serial, reading, routes) => self.call_reading(serial, reading, routes),
+            Msg::CueFailed(serial) => self.call.cue_failed(serial),
             Msg::Started { turn, player, invitation, result } => {
                 self.started(turn, player, invitation, result);
             }
             Msg::Closed => self.closing = false,
-            Msg::Pod(view) => {
+            Msg::Pod(_, view) => {
                 if let Some(view) = view
                     && self.open
                     && self.view.is_none()
@@ -1357,7 +1484,7 @@ impl Shell {
             }
             Msg::Version(version) => self.version = Some(version),
             Msg::Befriended { id, name, result } => self.befriended(id, &name, result),
-            Msg::Declined(said) => {
+            Msg::Declined(_, said) => {
                 self.row.accepting = false;
                 let text = self.refusal_words(&said);
                 self.say(text);
@@ -1369,7 +1496,7 @@ impl Shell {
                 self.gaps.admitted = None;
                 self.say(text);
             }
-            Msg::ChatDone { ok } => {
+            Msg::ChatDone { ok, .. } => {
                 if let Some(left) = self.gaps.chat.done(ok, &self.chat_field.text) {
                     self.chat_field = Field::new(left);
                 }
@@ -1386,49 +1513,61 @@ impl Shell {
                     self.opened = Some(link);
                 }
             }
-            Msg::Friends(page) => self.take_friends(page),
+            Msg::Friends(read, page) => {
+                if read == self.gaps.friends_read_id {
+                    self.take_friends(page);
+                }
+            }
             Msg::Code(code) => match code {
                 Ok(code) => self.friends.code = Some(code),
                 Err(error) => log::info!(target: "orca::shell", "friend code: {error}"),
             },
             Msg::FriendsChanged(result) => self.friends_changed(result, None),
-            Msg::Listed(list) => self.take_listed(list),
+            Msg::Listed(read, list) => {
+                if read == self.gaps.listed_read_id {
+                    self.take_listed(list);
+                }
+            }
             Msg::IntroPlace(place) => self.intro_placed(place),
             Msg::IntroFriends(done) => self.intro_friends_done(done),
             Msg::Asked(result) => self.friend_asked(result),
             Msg::Note(note) => self.friends_note(note),
             Msg::Cover { key, bytes } => self.covers.put(key, bytes),
-            Msg::Picture { id, pixels } => self.picture_came(id, pixels),
-            Msg::Reach { reach, reachable, why } => {
-                if self.panel == Some(Panel::Add) {
-                    self.finds.reach = reach;
-                    self.finds.reach_read = true;
-                    self.finds.reachable = reachable;
-                    self.stock.lib.why = why;
-                    if reachable {
-                        self.read_library();
-                    }
+            Msg::Picture { id, asked, pixels } => {
+                // Ignore a request retired by a newer list or picture refresh.
+                if self.gaps.pictures_asked.get(&id) == Some(&asked) {
+                    self.picture_came(id, pixels);
+                }
+            }
+            Msg::Reach { reach, reachable, why, .. } => {
+                self.finds.reach = reach;
+                self.finds.reach_read = true;
+                self.finds.reachable = reachable;
+                self.stock.lib.why = why;
+                if reachable {
+                    self.read_library();
                 }
             }
             Msg::Heart(answered) => self.take_heart(answered),
-            Msg::Reacted(at) => {
+            Msg::Reacted(_, at) => {
                 self.reacting.remove(&at);
             }
-            Msg::Library(answered) => {
-                if self.panel == Some(Panel::Add) {
-                    let view = self.view.take();
-                    self.take_library(answered, view.as_ref());
-                    self.view = view;
-                }
+            Msg::Library(_, answered) => {
+                let view = self.view.take();
+                self.take_library(answered, view.as_ref());
+                self.view = view;
             }
-            Msg::Found { turn, query, link, result } => {
+            Msg::Found { turn, query, link, result, .. } => {
                 let mine = turn == self.finds.turn;
+                if mine {
+                    self.reset_search_rows();
+                }
                 self.finds.answer(turn, query, result, link);
                 if mine && let Some(hits) = self.finds.hits.clone() {
                     self.read_liked(&hits);
                 }
             }
-            Msg::Added { keys, ok, note_used } => {
+            Msg::Added { keys, ok, note_used, .. } => {
                 for key in keys {
                     self.finds.sending.remove(&key);
                     if ok {
@@ -1508,7 +1647,7 @@ impl Shell {
                 self.out.push(Command::Copy(text));
                 self.say("Copied");
             }
-            Msg::Phone(answer) => self.phone.answer(answer),
+            Msg::Phone(_, answer) => self.phone.answer(answer),
             Msg::Moved { key, ok } => {
                 if ok {
                     for each in self.moves.iter_mut().filter(|each| each.key == key) {
@@ -1572,6 +1711,10 @@ impl Shell {
             Event::Tray(lines) => self.tray_lines = Some(lines),
             Event::UpdateProgress(told) => self.more.told(&told),
             Event::StartupProgress(_) => {}
+            // The panel reads the lyrics from the library on every frame it is drawn: the
+            // event is what wakes the window.
+            Event::Lyrics(_) => {}
+            Event::Liminal => self.liminal_changed(),
         }
     }
 
@@ -1584,6 +1727,14 @@ impl Shell {
         let first = self.view.is_none();
         self.row_takes(&view);
         self.view_at = Instant::now();
+        // An automatic choice counts once the Pod opens. A failed join does
+        // not count, and later updates must respect edits made in Settings.
+        if view.stage == "open"
+            && (first || !self.reached)
+            && let Some(player) = player_named(&view.player.provider)
+        {
+            self.remember_player(player);
+        }
         if view.stage == "open" || view.stage == "away" {
             self.reached = true;
         }
@@ -1719,6 +1870,17 @@ impl Shell {
                 })
                 .collect(),
         };
+        if let Some(page) = &mut self.more.beyond.friend {
+            if let Some(friend) = self.friends.friends.iter().find(|f| f.person.id == page.id) {
+                page.name.clone_from(&friend.person.name);
+                page.hue = friend.person.hue;
+            } else {
+                self.more.beyond.friend = None;
+            }
+        }
+        if self.removing.as_ref().is_some_and(|(id, _)| !self.friend_ids.contains(id)) {
+            self.removing = None;
+        }
         self.pictures_wanted();
     }
 
@@ -1756,6 +1918,7 @@ pub fn display_name(player: Player) -> &'static str {
         Player::YoutubeMusic => names::YOUTUBE_MUSIC,
         Player::Qobuz => names::QOBUZ,
         Player::AppleMusic => names::APPLE_MUSIC,
+        Player::SoundCloud => names::SOUNDCLOUD,
     }
 }
 

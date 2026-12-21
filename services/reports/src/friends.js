@@ -44,7 +44,7 @@ const MAX_DAYS = 400;
 const DAY_MS = 24 * HOUR_MS;
 const ID = /^[0-9a-f]{64}$/;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-const PROVIDERS = new Set(["spotify", "tidal", "youtube_music", "qobuz", "apple_music", "simulated", "other"]);
+const PROVIDERS = new Set(["spotify", "tidal", "youtube_music", "qobuz", "apple_music", "soundcloud", "simulated", "other"]);
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {

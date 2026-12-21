@@ -39,6 +39,7 @@ pub fn service(provider: &str) -> &'static str {
         "youtube_music" => "YouTube Music",
         "qobuz" => "Qobuz",
         "apple_music" => "Apple Music",
+        "soundcloud" => "SoundCloud",
         "simulated" => "Simulated player",
         "none" => "No player",
         _ => "Another player",
@@ -234,8 +235,16 @@ pub fn invite(ui: &mut Ui, view: &PodView, said: Option<&str>) -> Node {
     let size = if crowded { 40.0 } else { 56.0 };
     let mut people = Vec::new();
     if let Some(host) = &view.host {
-        let face = view.faces.of(host.id);
-        let disc = avatar_face(ui, "seat-0", &host.name, host.avatar.hue, size, face, false, true);
+        let disc = avatar_face(
+            ui,
+            &format!("seat-{}", host.id),
+            &host.name,
+            host.avatar.hue,
+            size,
+            view.faces.of(host.id),
+            false,
+            true,
+        );
         people.push(person(
             ui,
             disc,
@@ -247,9 +256,16 @@ pub fn invite(ui: &mut Ui, view: &PodView, said: Option<&str>) -> Node {
         if !crowded {
             people.push(between(ui));
         }
-        let face = view.faces.of(guest.id);
-        let id = format!("seat-{}", guest.id);
-        let disc = avatar_face(ui, &id, &guest.name, guest.avatar.hue, size, face, false, true);
+        let disc = avatar_face(
+            ui,
+            &format!("seat-{}", guest.id),
+            &guest.name,
+            guest.avatar.hue,
+            size,
+            view.faces.of(guest.id),
+            false,
+            true,
+        );
         people.push(person(ui, disc, Some(&guest.name), service(&guest.provider)));
     }
     if !view.full() {
@@ -417,5 +433,10 @@ pub fn bar_actions(ui: &mut Ui, view: &PodView) -> Vec<Node> {
     if !view.is_host() || view.stage == "over" {
         return Vec::new();
     }
-    vec![button(ui, Button::new(keys::QUEUE, "queue", Kind::Quiet, words::QUEUE))]
+    vec![button(ui, queue_button())]
+}
+
+/// The bar keeps this button while the invitation fades out.
+pub fn queue_button() -> Button<'static> {
+    Button::new(keys::QUEUE, "queue", Kind::Quiet, words::QUEUE)
 }

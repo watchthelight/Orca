@@ -27,6 +27,8 @@ pub struct More {
     /// What the interface draws and keeps between frames: Sky's two fields, the page in place
     /// of a category, the long texts.
     pub beyond: Beyond,
+    /// What the Liminal section follows (more_liminal.rs).
+    pub followed: crate::more_liminal::Followed,
     /// The last success felt in Settings: its group, the words and when it began.
     pub felt: Option<(&'static str, String, std::time::Instant)>,
     /// Where the focus and the scroll go (more_focus.rs).
@@ -68,6 +70,7 @@ impl More {
             Some((lat, lon)) => (lat.to_string(), lon.to_string()),
             None => (String::new(), String::new()),
         };
+        self.reset_liminal(store);
         self.beyond.sky.lat = orca_interface::field::Field::new(lat.clone());
         self.beyond.sky.lon = orca_interface::field::Field::new(lon.clone());
         self.kept = (lat, lon);

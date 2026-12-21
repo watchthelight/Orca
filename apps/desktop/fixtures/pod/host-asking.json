@@ -45,7 +45,7 @@
     "queue": true,
     "playback": true
   },
-  "confirm_everyone": false,
+  "confirm_everyone": true,
   "pictures": [],
   "queue": {
     "rev": 0,

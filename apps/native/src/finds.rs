@@ -62,6 +62,9 @@ impl Answer {
 pub struct Finds {
     /// The search last sent: an answer for another is dropped.
     pub turn: u64,
+    /// The request that supplied the visible rows. They keep their layout
+    /// while the field changes and a replacement is on the way.
+    pub shown_turn: u64,
     /// The text the field held when it was last looked at.
     pub watched: String,
     /// When the field's rest is over and the search for `watched` goes out.
@@ -141,6 +144,11 @@ impl Finds {
     /// Looks at the field: a new text starts the rest.
     pub fn watch(&mut self, text: &str, now: Instant) {
         if text != self.watched {
+            // The next request starts only after REST. Retire this one immediately.
+            if self.busy {
+                self.turn += 1;
+                self.busy = false;
+            }
             self.watched = text.to_owned();
             self.rest_until = Some(now + REST);
         }
@@ -197,6 +205,7 @@ impl Finds {
         if turn != self.turn {
             return;
         }
+        self.shown_turn = turn;
         self.busy = false;
         match result {
             Ok(found) => {
@@ -254,7 +263,7 @@ pub fn find_failure(failure: &FindFailure, service: Option<&str>) -> String {
         FindFailure::NoPod => "The Pod has ended.".into(),
         FindFailure::NoCatalog => NO_CATALOG.into(),
         FindFailure::NotALink => {
-            "That isn't a Spotify, TIDAL, YouTube Music, Qobuz or Apple Music track link.".into()
+            "That isn't a Spotify, TIDAL, YouTube Music, Qobuz, Apple Music or SoundCloud track link.".into()
         }
         FindFailure::NoSuchTrack => "The service has no track for that link.".into(),
         FindFailure::Refused => match service {
@@ -316,6 +325,23 @@ mod tests {
         assert_eq!(finds.due(start + Duration::from_millis(300)), None);
         assert_eq!(finds.due(start + Duration::from_millis(381)).as_deref(), Some("blue"));
         assert_eq!(finds.due(start + Duration::from_millis(500)), None);
+    }
+
+    #[test]
+    fn typing_again_discards_a_reply_during_the_debounce() {
+        let mut finds = Finds::default();
+        let start = Instant::now();
+        let first = "https://example.org/one";
+        finds.watch(first, start);
+        let (turn, query, _) = finds.begin(first);
+        finds.watch("https://example.org/two", start + Duration::from_millis(300));
+        finds.answer(turn, query, Ok(Answer::tracks(vec![hit("old")])), true);
+        assert!(finds.hits.is_none());
+        assert!(finds.stale());
+        assert_eq!(
+            finds.due(start + Duration::from_millis(590)).as_deref(),
+            Some("https://example.org/two")
+        );
     }
 
     #[test]

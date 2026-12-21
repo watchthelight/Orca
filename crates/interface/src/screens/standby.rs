@@ -49,7 +49,10 @@ pub fn over_reason(view: &PodView) -> Option<&'static str> {
         },
         "unreachable" => match reason {
             "unreachable" => {
-                "Couldn't reach the host. Check the code and both internet connections."
+                "Couldn't reach the host. Make sure the Pod is still open and try again."
+            }
+            "no_shared_relay" => {
+                "Couldn't reach the Pod's relay. Try hosting the Pod or switching networks."
             }
             "timeout" => "The host didn't answer in time.",
             "code_rejected" => "Invalid code. No Pod has this code.",

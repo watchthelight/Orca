@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::app::App;
 use crate::pod::cache_folder;
-use orca_engine::{Command, PodView, Role, Stage};
+use orca_engine::{PodView, Role, Stage};
 use orca_friends::{
     FriendCode, Friends as Listed, FriendsError, Identity, KeyStore, Ledger, LedgerFile, ListedPod,
     Listing, Me, OrcaId, Service, SharedStats, Together,
@@ -34,7 +34,6 @@ struct Settings {
     on: bool,
     show_online: bool,
     list_pod: bool,
-    name: String,
     hue: u16,
     /// "Keep our time together" (2.1), off until turned on.
     share_stats: bool,
@@ -149,6 +148,9 @@ struct Inner {
 #[derive(Debug, Default)]
 pub struct Friends {
     inner: Mutex<Inner>,
+    // Serialize profile changes, renewals and unlisting. Take the Pod snapshot
+    // inside the gate so an older heartbeat cannot follow a successful close.
+    presence: tokio::sync::Mutex<()>,
     folder: Mutex<Option<PathBuf>>,
 }
 
@@ -242,6 +244,7 @@ fn provider_word(provider: ProviderKind) -> &'static str {
         ProviderKind::YoutubeMusic => "youtube_music",
         ProviderKind::Qobuz => "qobuz",
         ProviderKind::AppleMusic => "apple_music",
+        ProviderKind::SoundCloud => "soundcloud",
         ProviderKind::Simulated => "simulated",
         _ => "other",
     }
@@ -349,6 +352,7 @@ impl Friends {
         name: String,
         hue: u16,
     ) -> Result<FriendsState, String> {
+        let _presence = self.presence.lock().await;
         let (was_on, was_sharing) = {
             let inner = self.lock();
             (inner.settings.on, inner.settings.share_stats)
@@ -359,7 +363,6 @@ impl Friends {
             on,
             show_online: on && show_online,
             list_pod: on && list_pod,
-            name: name.trim().chars().take(40).collect(),
             hue: hue % 360,
             share_stats,
         };
@@ -368,12 +371,10 @@ impl Friends {
             self.lock().settings.on = true;
             let told = async {
                 let service = self.service()?;
+                // A signed-in Liminal name belongs only in the outgoing profile.
+                let name: String = app.profile_name(&name).trim().chars().take(40).collect();
                 let me = Me {
-                    name: if settings.name.is_empty() {
-                        "Orca listener".into()
-                    } else {
-                        settings.name.clone()
-                    },
+                    name: if name.is_empty() { "Orca listener".into() } else { name },
                     hue: settings.hue,
                     picture: crate::avatar::saved_avatar(app),
                     show_online: settings.show_online,
@@ -408,6 +409,7 @@ impl Friends {
     /// Deletes everything the service holds about this id, the id itself and the counts of time
     /// together. Friends are off afterwards.
     pub async fn forget(&self) -> Result<(), String> {
+        let _presence = self.presence.lock().await;
         let was_on = self.lock().settings.on;
         if self.kept_id().is_some() {
             self.lock().settings.on = true;
@@ -624,24 +626,20 @@ impl Friends {
     /// Called when a Pod ends: a listed Pod comes off the list at once, not at the next tick,
     /// and the Pod's last totals go to the service.
     pub async fn pod_closed(&self, app: &App) {
-        self.tick(app).await;
+        self.publish_presence(app).await;
         self.send_totals(true).await;
     }
 
     /// One tick: count time together and, when due, tell the service this person is here.
-    async fn tick(&self, app: &App) {
+    async fn publish_presence(&self, app: &App) {
+        let _presence = self.presence.lock().await;
         let view = app.pods().view().await;
         self.count(view.as_ref());
         let settings = self.lock().settings.clone();
         if !settings.on {
             return;
         }
-        self.send_totals(false).await;
         let listing = if settings.list_pod { view.as_ref().and_then(listing_of) } else { None };
-        // A listed Pod asks the host before anyone comes in, also with the link.
-        if listing.is_some() && view.as_ref().is_some_and(|v| !v.state.confirm_everyone) {
-            let _ = app.pods().command(Command::ConfirmEveryone { on: true }).await;
-        }
         let shape = listing.as_ref().map(|l| (l.invitation.clone(), l.people));
         let due = {
             let inner = self.lock();
@@ -652,6 +650,9 @@ impl Friends {
             return;
         }
         let Ok(service) = self.service() else { return };
+        // A timeout can also mean that the write succeeded but its reply
+        // was lost. Reconcile even when the next shape matches the old one.
+        self.lock().told = None;
         match service.here(listing.as_ref()).await {
             Ok(()) => {
                 let mut inner = self.lock();
@@ -660,7 +661,6 @@ impl Friends {
             }
             Err(error) => {
                 log::debug!(target: "orca::friends", "here not told: {error}");
-                self.lock().told_at = Some(Instant::now());
             }
         }
     }
@@ -768,7 +768,8 @@ fn listing_of(view: &PodView) -> Option<Listing> {
 /// Runs for as long as the window does.
 pub async fn run(app: App) {
     loop {
-        app.friends().tick(&app).await;
+        app.friends().publish_presence(&app).await;
+        app.friends().send_totals(false).await;
         tokio::time::sleep(TICK).await;
     }
 }
@@ -776,6 +777,17 @@ pub async fn run(app: App) {
 #[cfg(test)]
 mod tests {
     use super::{day_of, month_of};
+
+    #[test]
+    fn a_display_name_is_not_a_saved_friend_preference() {
+        let settings: super::Settings =
+            serde_json::from_str(r#"{"on":true,"name":"Temporary","show_online":true}"#)
+                .expect("older preferences");
+        let saved = serde_json::to_value(settings).expect("save");
+        assert_eq!(saved["on"], true);
+        assert_eq!(saved["show_online"], true);
+        assert!(saved.get("name").is_none());
+    }
 
     #[test]
     fn a_time_reads_as_its_utc_month() {

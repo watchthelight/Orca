@@ -9,7 +9,8 @@ use std::{
     time::Duration,
 };
 
-use iroh::{Endpoint, EndpointAddr, SecretKey};
+use iroh::{EndpointAddr, SecretKey, TransportAddr};
+use n0_future::{FuturesUnordered, StreamExt};
 use orca_protocol::{
     ALPN_DOORBELL, ALPN_POD, Proof, close,
     frame::FrameReader,
@@ -20,7 +21,6 @@ use orca_protocol::{
 };
 use tokio::{
     sync::Semaphore,
-    task::JoinSet,
     time::{Instant, sleep, timeout},
 };
 
@@ -28,9 +28,9 @@ use crate::{
     config::{Config, RelayAllow},
     doorbell,
     error::{DialError, TransportError},
-    iroh_link::{IrohLink, Role, lock},
+    iroh_link::{IrohLink, LastDirect, Role, lock},
     link::Link,
-    net::{self, Spec},
+    net::{self, Routes},
 };
 
 /// How long one connection attempt to a Pod may take.
@@ -75,7 +75,8 @@ pub struct Dialed {
 
 /// The guest's endpoint.
 pub struct GuestEndpoint {
-    endpoint: Endpoint,
+    endpoint: Routes,
+    direct: Option<LastDirect>,
     allow: RelayAllow,
     hints: Mutex<HashMap<[u8; 32], Vec<SocketAddr>>>,
     patience: Mutex<Duration>,
@@ -91,17 +92,11 @@ impl fmt::Debug for GuestEndpoint {
 impl GuestEndpoint {
     /// Binds an endpoint that only dials. It publishes nothing.
     pub async fn bind(config: &Config) -> Result<Self, TransportError> {
-        let allow = RelayAllow::new(&config.relays)?;
-        let endpoint = net::bind(Spec {
-            config,
-            allow: &allow,
-            secret: SecretKey::generate(),
-            alpn: None,
-            publish: false,
-        })
-        .await?;
+        let allow = RelayAllow::checked(&config.relays).await?;
+        let endpoint = Routes::bind(config, &allow, SecretKey::generate(), None).await?;
         Ok(Self {
             endpoint,
+            direct: (!config.relay_only).then(LastDirect::default),
             allow,
             hints: Mutex::new(HashMap::new()),
             patience: Mutex::new(DOORBELL_PATIENCE),
@@ -153,12 +148,12 @@ impl GuestEndpoint {
     pub async fn redial(&self, host: &HostAddress) -> Result<Dialed, DialError> {
         let before = self.allow.ignored();
         let relay = host.relay.as_deref().and_then(|text| self.allow.check_text(text));
-        let (link, _, number) = self.connect_pod(host.key, relay, None).await?;
+        let (link, _, number, relay) = self.connect_pod(host.key, relay, None).await?;
         Ok(Dialed {
             link,
             proof: None,
             match_number: number,
-            host: host.clone(),
+            host: HostAddress { key: host.key, relay },
             relay_ignored: self.allow.ignored() > before,
         })
     }
@@ -173,13 +168,13 @@ impl GuestEndpoint {
         let relay_text = ticket.relay.clone();
         let relay = relay_text.as_deref().and_then(|text| self.allow.check_text(text));
         let ignored = self.allow.ignored() > before;
-        let (link, proof, number) =
-            self.connect_pod(ticket.host, relay.clone(), Some(ticket.secret)).await?;
+        let (link, proof, number, relay) =
+            self.connect_pod(ticket.host, relay, Some(ticket.secret)).await?;
         Ok(Dialed {
             link,
             proof,
             match_number: number,
-            host: HostAddress { key: ticket.host, relay: relay.map(|url| url.to_string()) },
+            host: HostAddress { key: ticket.host, relay },
             relay_ignored: ignored,
         })
     }
@@ -209,12 +204,29 @@ impl GuestEndpoint {
         key: [u8; 32],
         relay: Option<iroh::RelayUrl>,
         secret: Option<[u8; 16]>,
-    ) -> Result<(Link, Option<Proof>, u16), DialError> {
-        let addr = self.address(key, relay)?;
-        let conn = timeout(CONNECT_WAIT, self.endpoint.connect(addr, ALPN_POD))
+    ) -> Result<(Link, Option<Proof>, u16, Option<String>), DialError> {
+        let mut addr = self.address(key, relay.clone())?;
+        if secret.is_none()
+            && let Some(direct) = self.direct.as_ref().and_then(|d| d.recent(key))
+        {
+            addr = addr.with_ip_addr(direct);
+        }
+        let conn = timeout(CONNECT_WAIT, self.endpoint.dial(addr, ALPN_POD, secret.is_none()))
             .await
-            .map_err(|_| DialError::Timeout)?
-            .map_err(|e| DialError::Unreachable(e.to_string()))?;
+            .map_err(|_| DialError::Timeout)??;
+        // A stale but trusted ticket can lead to a different working route.
+        // Keep that route for the next redial. Never retain an untrusted URL.
+        let working = conn
+            .paths()
+            .iter()
+            .find_map(|path| match path.remote_addr() {
+                TransportAddr::Relay(url) if path.is_selected() && self.allow.allows(url) => {
+                    Some(url.clone())
+                }
+                _ => None,
+            })
+            .or(relay)
+            .map(|url| url.to_string());
         let exported_admission =
             net::exported(&conn, EXPORT_ADMISSION_PROOF).map_err(DialError::Local)?;
         let exported_match = net::exported(&conn, EXPORT_MATCH).map_err(DialError::Local)?;
@@ -224,8 +236,16 @@ impl GuestEndpoint {
             .map_err(|e| DialError::Unreachable(format!("control stream: {e}")))?;
         let proof = secret.map(|secret| admission_proof(&secret, &exported_admission));
         let reader = FrameReader::new(Role::Guest.recv_limit());
-        let link = Link::from_iroh(IrohLink::start(conn, key, Role::Guest, send, recv, reader));
-        Ok((link, proof, match_number(&exported_match)))
+        let link = Link::from_iroh(IrohLink::start(
+            conn,
+            key,
+            Role::Guest,
+            send,
+            recv,
+            reader,
+            Some((self.direct.clone(), self.endpoint.clone())),
+        ));
+        Ok((link, proof, match_number(&exported_match), working))
     }
 
     /// Stretches the code for each candidate day and rings all three doorbells, today first.
@@ -234,46 +254,44 @@ impl GuestEndpoint {
         let patience = *lock(&self.patience);
         let deadline = Instant::now() + patience;
         let days = candidate_days(net::unix_now());
-        let mut attempts: JoinSet<Result<Ticket, Attempt>> = JoinSet::new();
+        let mut attempts = FuturesUnordered::new();
         for day in days {
-            // One stretch at a time: each takes 64 MiB. Today's is ready first and starts
-            // ringing while the others are still being worked out.
-            let permit = Arc::clone(&self.stretching)
-                .acquire_owned()
-                .await
-                .map_err(|_| DialError::Local("stretching stopped".into()))?;
-            let owned = *code;
-            let stretched: Stretched = tokio::task::spawn_blocking(move || stretch(&owned, day))
-                .await
-                .map_err(|e| DialError::Local(e.to_string()))?
-                .map_err(|e| DialError::Local(e.to_string()))?;
-            drop(permit);
-            let key = {
-                let secret = SecretKey::from_bytes(&stretched.doorbell_secret);
-                net::key_bytes(&secret.public())
-            };
-            let addr = self.address(key, None)?;
-            let endpoint = self.endpoint.clone();
-            attempts.spawn(ring_one(endpoint, addr, stretched.code_key, deadline));
+            attempts.push(self.try_day(*code, day, deadline));
         }
         let mut rejected = false;
-        loop {
-            let next =
-                timeout(deadline.saturating_duration_since(Instant::now()), attempts.join_next())
-                    .await;
-            match next {
-                Err(_elapsed) => break,
-                Ok(None) => break,
-                Ok(Some(Ok(Ok(ticket)))) => {
-                    attempts.abort_all();
-                    return Ok(ticket);
-                }
-                Ok(Some(Ok(Err(Attempt::Rejected)))) => rejected = true,
-                Ok(Some(Ok(Err(Attempt::Absent)) | Err(_))) => {}
+        while let Ok(Some(result)) = tokio::time::timeout_at(deadline, attempts.next()).await {
+            match result? {
+                Ok(ticket) => return Ok(ticket),
+                Err(Attempt::Rejected) => rejected = true,
+                Err(Attempt::Absent) => {}
             }
         }
-        attempts.abort_all();
         if rejected { Err(DialError::CodeRejected) } else { Err(DialError::Timeout) }
+    }
+
+    /// The first valid ticket can return while an adjacent day's stretch
+    /// is running. The blocking task keeps the memory permit until it exits,
+    /// even when the guest cancels or the winning attempt drops this future.
+    async fn try_day(
+        &self,
+        code: Code,
+        day: u64,
+        deadline: Instant,
+    ) -> Result<Result<Ticket, Attempt>, DialError> {
+        let permit = Arc::clone(&self.stretching)
+            .acquire_owned()
+            .await
+            .map_err(|_| DialError::Local("stretching stopped".into()))?;
+        let stretched: Stretched = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            stretch(&code, day)
+        })
+        .await
+        .map_err(|e| DialError::Local(e.to_string()))?
+        .map_err(|e| DialError::Local(e.to_string()))?;
+        let secret = SecretKey::from_bytes(&stretched.doorbell_secret);
+        let addr = self.address(net::key_bytes(&secret.public()), None)?;
+        Ok(ring_one(self.endpoint.clone(), addr, stretched.code_key, deadline).await)
     }
 }
 
@@ -286,7 +304,7 @@ enum Attempt {
 }
 
 async fn ring_one(
-    endpoint: Endpoint,
+    endpoint: Routes,
     addr: EndpointAddr,
     code_key: [u8; 32],
     deadline: Instant,

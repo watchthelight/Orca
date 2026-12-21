@@ -17,7 +17,7 @@ use crate::controls::{Ui, mix};
 use crate::pod::{Participant, PodView, Seat};
 use crate::theme::{radius, space, text};
 use crate::transition::Effect;
-use crate::widgets::{Button, CLEAR, Kind, avatar, avatar_face, button, icon_button};
+use crate::widgets::{Button, CLEAR, Kind, avatar, avatar_face, button, sized_icon_button};
 
 pub mod keys {
     use super::{Key, key};
@@ -120,14 +120,8 @@ pub fn can_befriend(
 
 /// The icon beside a name (`.people__befriend`): an icon button with the people glyph at 18.
 fn befriend_button(ui: &mut Ui, person: &Participant) -> Node {
-    let theme = ui.theme;
     let key = sub(keys::BEFRIEND, u64::from(person.id));
-    let hovered = ui.frame.hovered == Some(key);
-    let mut node =
-        icon_button(ui, key, "befriend", Icon::People, &lines::add_friend_of(&person.name));
-    node.children[0] =
-        Node::icon(Icon::People, 18.0, if hovered { theme.fg } else { theme.fg_soft });
-    node
+    sized_icon_button(ui, key, "befriend", Icon::People, &lines::add_friend_of(&person.name), 18.0)
 }
 
 /// The line under a name (pod/People.svelte, `line`).
@@ -153,20 +147,19 @@ fn hint(view: &PodView, person: &Participant, crowded: bool) -> Option<String> {
 fn who(ui: &mut Ui, view: &PodView, person: &Participant, crowded: bool) -> Vec<Node> {
     let theme = ui.theme;
     let away = person.presence != "here";
-    let face = view.faces.of(person.id);
-    // Their picture when they chose one (`pictureOf`), else the initial on their color.
+    // Their picture when they keep one: it fades into the next when it changes.
     let mut disc = avatar_face(
         ui,
         &format!("seat-{}", person.id),
         &person.name,
         person.avatar.hue,
         32.0,
-        face,
+        view.faces.of(person.id),
         away,
         !away,
     );
-    if face.is_none() {
-        // The initial stands on an opaque disc, where the browser draws its text with ClearType.
+    // The initial stands on an opaque disc, where the browser draws its text with ClearType.
+    if view.faces.of(person.id).is_none() {
         disc.item.look.lcd = true;
     }
     let mut parts = vec![disc];

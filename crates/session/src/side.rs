@@ -142,6 +142,11 @@ pub enum GuestEffect {
 #[derive(Clone, Debug)]
 struct Local {
     follower: Follower,
+    utc: Option<orca_protocol::clock::UtcAnchor>,
+    voice_buffer: u16,
+    voice_target: u16,
+    output: crate::voice::Output,
+    alignment: crate::voice::Alignment,
     observed: Observed,
     /// The number of the track that the last load that worked left in the player.
     held: Option<u64>,
@@ -155,12 +160,35 @@ impl Local {
     fn new(tuning: Tuning) -> Self {
         Self {
             follower: Follower::new(tuning),
+            utc: None,
+            voice_buffer: 40,
+            voice_target: 0,
+            output: crate::voice::Output::default(),
+            alignment: crate::voice::Alignment::default(),
             observed: Observed::ABSENT,
             held: None,
             playable: HashMap::new(),
             command: None,
             next_status: 0,
         }
+    }
+
+    // A group result can be in flight while the local player starts a seek,
+    // changes targets or loses its last fresh position.
+    fn voice_current(&self, now: u64) -> bool {
+        let status = self.follower.status(now);
+        let applied = self.follower.voice_delay_ms();
+        status.lock == orca_protocol::LockState::Locked
+            && status.player == PlayerState::Playing
+            && status.position.is_some_and(|(_, at)| now.saturating_sub(at) <= 5_000_000)
+            && applied.abs_diff(self.voice_target) < 25
+            && status.error_ms.is_some_and(|e| {
+                if applied == 0 {
+                    e.unsigned_abs() <= 120
+                } else {
+                    (i64::from(e) + i64::from(self.voice_target) - i64::from(applied)).abs() <= 40
+                }
+            })
     }
 
     fn seen(&self) -> Seen {
@@ -262,6 +290,9 @@ impl Local {
             position_ms: position.map(|(ms, _)| ms),
             position_at: position.map(|(_, at)| at),
             error_ms: status.error_ms,
+            singer_lead_ms: None,
+            voice_timing: None,
+            utc_anchor: None,
             lock: status.lock,
             corrections: status.corrections,
             offset_us: clock.map(|clock| clock.offset_us),
@@ -294,6 +325,11 @@ impl HostSide {
         let _ = local.follower.set_clock(now, Some((0, true)));
         local.next_status = now.saturating_add(STATUS_EVERY_US);
         Self { session: HostSession::new(config, now), local }
+    }
+
+    /// Updated by the nonblocking UTC reader while this host takes part.
+    pub fn set_utc(&mut self, anchor: Option<orca_protocol::clock::UtcAnchor>) {
+        self.local.utc = anchor;
     }
 
     /// The session, to read.
@@ -341,6 +377,41 @@ impl HostSide {
     /// The follower of the host's player, to read.
     pub const fn follower(&self) -> &Follower {
         &self.local.follower
+    }
+
+    pub fn set_voice_buffer(&mut self, ms: Option<u16>) {
+        self.local.voice_buffer = ms.unwrap_or(40).min(2000);
+    }
+
+    /// Local estimate only. Stale output samples expire independently of the call.
+    pub fn set_voice_output(&mut self, now: u64, singer_ms: u16, listener_ms: i16) {
+        self.local.output = crate::voice::Output::new(now, singer_ms, listener_ms);
+    }
+
+    /// The scan is local. Only the combined readiness bit crosses the wire.
+    pub fn voice_scan(&mut self, ping: Option<u16>, singer_ready: bool, listener_ready: bool) {
+        self.local.output.sampled = true;
+        self.local.output.ping = ping;
+        self.local.output.singer_ready = singer_ready;
+        self.local.output.listener_ready = listener_ready;
+    }
+
+    pub fn voice_synced(&self, now: u64) -> Option<bool> {
+        let turns = self.session.voices();
+        if turns.seats.len() < 2 || !turns.seats.iter().any(|s| s.who == ParticipantId::HOST) {
+            return None;
+        }
+        if turns.seats.iter().any(|s| {
+            s.who != ParticipantId::HOST
+                && self.session.minor(s.who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_CHECK)
+        }) {
+            return None;
+        }
+        self.local.alignment.aggregate(now).map(|t| t.synced && self.local.voice_current(now))
+    }
+
+    pub fn voice_complete(&self, now: u64) -> bool {
+        self.local.alignment.aggregate(now).and_then(|t| t.check).is_some_and(|c| c.complete)
     }
 
     /// The numbers about the host's own player.
@@ -405,7 +476,23 @@ impl HostSide {
         who: ParticipantId,
         message: GuestMessage,
     ) -> Vec<HostEffect> {
+        let report = matches!(message, GuestMessage::Status(_));
         let out = self.session.receive(now, who, message);
+        if report
+            && self.session.here(who)
+            && let Some(status) = self.session.status_of(who)
+        {
+            let mut report = *status;
+            if self.session.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_TIMING) {
+                report.voice_timing = None;
+            }
+            if self.session.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_CHECK)
+                && let Some(t) = &mut report.voice_timing
+            {
+                t.check = None;
+            }
+            self.local.alignment.observe(now, who, &report);
+        }
         self.after(now, out)
     }
 
@@ -467,7 +554,7 @@ impl HostSide {
         self.after(now, out)
     }
 
-    /// Whether a join by link also needs the host's yes.
+    /// Whether new guests need approval for both links and codes.
     pub const fn set_confirm_everyone(&mut self, on: bool) {
         self.session.set_confirm_everyone(on);
     }
@@ -571,7 +658,20 @@ impl HostSide {
         let mut effects = self.route(now, first, effects);
         if now >= self.local.next_status {
             self.local.next_status = now.saturating_add(STATUS_EVERY_US);
-            let status = self.local.status(now, self.session.seq(), Some, None);
+            let mut status = self.local.status(now, self.session.seq(), Some, None);
+            status.voice_timing = self.local.alignment.local(
+                ParticipantId::HOST,
+                &status,
+                self.local.output.fresh(now),
+                &self.local.follower,
+                self.local.voice_target,
+                self.local.output.buffer(now, self.local.voice_buffer),
+            );
+            self.local.alignment.observe(now, ParticipantId::HOST, &status);
+            status.voice_timing = self.local.alignment.aggregate(now);
+            status.singer_lead_ms = self.local.alignment.lead(now);
+            status.utc_anchor =
+                self.local.utc.filter(|a| now.abs_diff(a.measured_us) <= 75_000_000);
             effects.extend(self.session.report(status).into_iter().map(HostEffect::Session));
         }
         effects
@@ -604,6 +704,15 @@ impl HostSide {
     ) -> Vec<HostEffect> {
         self.forget_old_items();
         let mut todo: VecDeque<FollowOutput> = first.into();
+        self.local.alignment.track(Some(self.session.timeline()), self.session.voices());
+        let delay = crate::voice::delay(
+            self.session.voices(),
+            ParticipantId::HOST,
+            self.local.output.buffer(now, self.local.voice_buffer),
+        );
+        self.local.voice_target =
+            self.local.alignment.adjust(now, delay, self.local.output.fresh(now));
+        self.local.follower.set_voice_delay(now, self.local.voice_target);
         todo.extend(self.local.follower.set_target(now, self.target()));
         let mut steps = 0;
         while let Some(output) = todo.pop_front() {
@@ -720,6 +829,39 @@ impl GuestSide {
         &self.local.follower
     }
 
+    pub fn set_voice_buffer(&mut self, ms: Option<u16>) {
+        self.local.voice_buffer = ms.unwrap_or(40).min(2000);
+    }
+
+    /// Local estimate only. Stale output samples expire independently of the call.
+    pub fn set_voice_output(&mut self, now: u64, singer_ms: u16, listener_ms: i16) {
+        self.local.output = crate::voice::Output::new(now, singer_ms, listener_ms);
+    }
+
+    /// The scan is local. Only the combined readiness bit crosses the wire.
+    pub fn voice_scan(&mut self, ping: Option<u16>, singer_ready: bool, listener_ready: bool) {
+        self.local.output.sampled = true;
+        self.local.output.ping = ping;
+        self.local.output.singer_ready = singer_ready;
+        self.local.output.listener_ready = listener_ready;
+    }
+
+    pub fn voice_synced(&self, now: u64) -> Option<bool> {
+        let turns = self.session.voices();
+        if turns.seats.len() < 2 || !turns.seats.iter().any(|s| s.who == self.session.you()) {
+            return None;
+        }
+        self.local
+            .alignment
+            .received(now)
+            .filter(|t| t.check.is_some())
+            .map(|t| t.synced && self.local.voice_current(now))
+    }
+
+    pub fn voice_complete(&self, now: u64) -> bool {
+        self.local.alignment.received(now).and_then(|t| t.check).is_some_and(|c| c.complete)
+    }
+
     /// The numbers about the guest's own player.
     pub fn status(&self, now: u64) -> FollowStatus {
         self.local.follower.status(now)
@@ -733,6 +875,11 @@ impl GuestSide {
     // -----------------------------------------------------------------------------------------
     // The link
     // -----------------------------------------------------------------------------------------
+
+    /// Refresh the local reference. The guest needs a matching reference from the host.
+    pub fn set_utc(&mut self, anchor: Option<orca_protocol::clock::UtcAnchor>) {
+        self.session.set_utc(anchor);
+    }
 
     /// A connection to the host is open. See [`GuestSession::connected`].
     pub fn connected(&mut self, now: u64, proof: Option<Proof>) -> Vec<GuestEffect> {
@@ -748,6 +895,28 @@ impl GuestSide {
 
     /// A message from the host, already decoded and validated.
     pub fn receive(&mut self, now: u64, message: HostMessage) -> Vec<GuestEffect> {
+        if self.joined()
+            && self.session.voice_enabled()
+            && let HostMessage::Status(status) = &message
+        {
+            let minor = self.session.seat().map_or(0, |s| s.minor);
+            let mut report = *status;
+            if minor < orca_protocol::MINOR_VOICE_TIMING {
+                report.voice_timing = None;
+            }
+            if minor < orca_protocol::MINOR_VOICE_CHECK
+                && let Some(t) = &mut report.voice_timing
+            {
+                t.check = None;
+            }
+            if minor >= orca_protocol::MINOR_VOICE_LEAD {
+                self.local.alignment.receive(now, &report);
+            } else {
+                if let Some(host_now) = self.session.host_time(now) {
+                    self.local.alignment.observe_lead(now, host_now, ParticipantId::HOST, &report);
+                }
+            }
+        }
         let out = self.session.receive(now, message);
         self.after(now, out)
     }
@@ -889,12 +1058,33 @@ impl GuestSide {
         if self.joined() && now >= self.local.next_status {
             self.local.next_status = now.saturating_add(STATUS_EVERY_US);
             let session = &self.session;
-            let status = self.local.status(
+            let mut status = self.local.status(
                 now,
                 session.seq(),
-                |local| session.host_time(local),
+                // Map the position with the same clock estimate that the
+                // follower used for this report's projected error.
+                |local| local.checked_add_signed(session.clock_offset(now)?.0),
                 session.clock_report(now),
             );
+            if session.voice_enabled()
+                && session
+                    .seat()
+                    .is_some_and(|seat| seat.minor >= orca_protocol::MINOR_VOICE_TIMING)
+            {
+                status.voice_timing = self.local.alignment.local(
+                    session.you(),
+                    &status,
+                    self.local.output.fresh(now),
+                    &self.local.follower,
+                    self.local.voice_target,
+                    self.local.output.buffer(now, self.local.voice_buffer),
+                );
+                if session.seat().is_none_or(|s| s.minor < orca_protocol::MINOR_VOICE_CHECK)
+                    && let Some(t) = &mut status.voice_timing
+                {
+                    t.check = None;
+                }
+            }
             effects.extend(self.session.report(status).into_iter().map(GuestEffect::Session));
         }
         effects
@@ -954,7 +1144,25 @@ impl GuestSide {
     ) -> Vec<GuestEffect> {
         self.forget_old_items();
         let mut todo: VecDeque<FollowOutput> = first.into();
-        todo.extend(self.local.follower.set_clock(now, self.session.clock_offset(now)));
+        let clock = self.session.clock_offset(now);
+        let timeline = self
+            .session
+            .timeline()
+            .filter(|_| self.joined() && clock.is_some_and(|(_, fresh)| fresh));
+        self.local.alignment.track(timeline, self.session.voices());
+        let delay = if self.session.voice_enabled() {
+            crate::voice::delay(
+                self.session.voices(),
+                self.session.you(),
+                self.local.output.buffer(now, self.local.voice_buffer),
+            )
+        } else {
+            0
+        };
+        self.local.voice_target =
+            self.local.alignment.adjust(now, delay, self.local.output.fresh(now));
+        self.local.follower.set_voice_delay(now, self.local.voice_target);
+        todo.extend(self.local.follower.set_clock(now, clock));
         todo.extend(self.local.follower.set_target(now, self.target()));
         let mut steps = 0;
         while let Some(output) = todo.pop_front() {

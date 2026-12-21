@@ -17,7 +17,7 @@
 The hooks run `scripts/precommit.py` before every commit and `scripts/slop_lint.py --commit-msg` on
 the message. Both are plain Python with no dependencies.
 
-CI runs the same checks again on every push and pull request (`.github/workflows/ci.yml`): the
+CI runs the same checks again on every push to main and pull request (`.github/workflows/ci.yml`): the
 lint gate, the protocol fixtures against a second implementation in Python, formatting, clippy
 and the workspace's tests on Windows, and the interface's checks, tests and build.
 `.github/workflows/audit.yml` checks the crates and the npm packages against the advisory
@@ -40,6 +40,10 @@ release. docs/RELEASING.md says how to move one on and how a release is made.
 
 ## Commits
 
+Start from the latest `origin/main`. Open a pull request to `main` for each change.
+The maintainer merges reviewed changes after CI passes and verifies the result
+on `origin/main`. Follow [the contributor instructions](AGENTS.md).
+
 - Subject: lowercase `area: what changed`, under 72 characters, no trailing period.
 - One change per commit. Push after every green commit. Never force-push, never amend a pushed
   commit, never skip the hooks.
@@ -54,17 +58,17 @@ release. docs/RELEASING.md says how to move one on and how a release is made.
   with the fixed status words in CLAUDE.md.
 - A number in a document names the script or test that produced it. Live measurements against the
   real players go through `scripts/probes/` so they can be repeated.
-- Live tests are polite to the machine they run on: players at 1 percent volume, short runs, track,
-  position and volume put back, player window minimized again.
+- Use a simulated player by default. A live playback run needs explicit permission. Follow
+  CLAUDE.md for zero volume, mute on every device and restoring the original player state.
 
 ## Closed parts
 
 Orca is open-core. Almost everything is in this public repository under the Orca Source License.
 One layer is closed source and is not here: the player attach scripts under
 `crates/players/src/attach/`, which drive the Spotify, TIDAL and Qobuz desktop apps and the
-YouTube Music and Apple Music pages through their debugging ports. The public repository carries a placeholder for each of those scripts. The
+YouTube Music, Apple Music and SoundCloud pages through their debugging ports. The public repository carries a placeholder for each of those scripts. The
 placeholders are valid and the project builds and runs from the public source alone, but a build
-made this way cannot drive Spotify, TIDAL, YouTube Music, Qobuz or Apple Music. The simulated player (`ORCA_DEV_PLAYER=sim`) does not
+made this way cannot drive Spotify, TIDAL, YouTube Music, Qobuz, Apple Music or SoundCloud. The simulated player (`ORCA_DEV_PLAYER=sim`) does not
 use the attach layer, so you can develop and test everything else against it.
 
 The real attach scripts live in a private repository. The release build pulls them in, obfuscates

@@ -166,7 +166,7 @@ pub struct HostSetup {
     pub seed: u64,
     /// How long a Pod code works.
     pub code_lifetime: Duration,
-    /// Whether a join by link also needs the host's yes.
+    /// Whether new guests need approval for both links and codes.
     pub confirm_everyone: bool,
     /// What the guest may do.
     pub permissions: Permissions,
@@ -359,8 +359,29 @@ impl Pod {
     /// Asks this side to do something. On the guest's side most requests are the host's to
     /// decide, and the answer comes when the host has decided.
     pub async fn command(&self, command: Command) -> Result<(), Refusal> {
+        self.request(command, None).await
+    }
+
+    /// Append a single track and return its identity for confirmation in the host view.
+    /// A no-op can also succeed. Check the item id before consuming an external entry.
+    pub async fn append(
+        &self,
+        track: orca_protocol::Track,
+    ) -> Result<orca_protocol::ItemId, Refusal> {
+        let id = orca_protocol::ItemId::random();
+        let command =
+            Command::Add { tracks: vec![track], place: orca_protocol::Place::End, note: None };
+        self.request(command, Some(id)).await?;
+        Ok(id)
+    }
+
+    async fn request(
+        &self,
+        command: Command,
+        addition: Option<orca_protocol::ItemId>,
+    ) -> Result<(), Refusal> {
         let (reply, answer) = oneshot::channel();
-        self.requests.send(Request { command, reply }).map_err(|_| Refusal::Over)?;
+        self.requests.send(Request { command, reply, addition }).map_err(|_| Refusal::Over)?;
         answer.await.unwrap_or(Err(Refusal::Over))
     }
 

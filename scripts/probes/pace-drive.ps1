@@ -261,6 +261,7 @@ function Invoke-Found($Element) {
 }
 
 $problem = ''
+$simulatedPod = $false
 $marks = $null
 try {
     # The window, and a frame in the record: the program has drawn.
@@ -279,6 +280,7 @@ try {
     $first = $null
     $second = $null
     if ($Prep -eq '' -and ($Case -eq 'next-track' -or $Case -eq 'row-drag')) {
+        $simulatedPod = $start.EnvironmentVariables['ORCA_DEV_PLAYER'] -eq 'sim'
         # Tracks of the simulated catalog, each found by one whole word of its title: four, or
         # for the row drag the six there are and two of them again.
         $Prep = 'Create a Pod;Wait:1500'
@@ -426,6 +428,18 @@ try {
 }
 catch { $problem = $_.Exception.Message }
 
+# Closing a live Pod hides it in the tray. End only the simulated Pod this
+# probe created, after the measurement, so the process can exit normally.
+if ($simulatedPod -and -not $process.HasExited) {
+    try {
+        if (Invoke-Found (Find-Control $hwnd 'End Pod' 1500)) {
+            $leaving = [System.Diagnostics.Stopwatch]::StartNew()
+            while ($leaving.ElapsedMilliseconds -lt 3000 -and (Find-Control $hwnd 'End Pod' 100)) {
+                Start-Sleep -Milliseconds 100
+            }
+        }
+    } catch { Write-Warning 'Could not end the simulated Pod' }
+}
 $closing = [System.Diagnostics.Stopwatch]::StartNew()
 while (-not $process.HasExited -and $closing.ElapsedMilliseconds -lt 6000) {
     foreach ($w in @([PaceInput]::Windows($process.Id))) { [PaceInput]::AskToClose($w) }
@@ -433,6 +447,7 @@ while (-not $process.HasExited -and $closing.ElapsedMilliseconds -lt 6000) {
 }
 $killed = $false
 if (-not $process.HasExited) { $process.Kill(); $killed = $true; [void]$process.WaitForExit(3000) }
+if ($problem -eq '' -and $killed) { $problem = 'the program had to be stopped after the measurement' }
 $said = ''
 if ($errors.Wait(3000)) { $said = $errors.Result }
 if ($null -ne $marks) {

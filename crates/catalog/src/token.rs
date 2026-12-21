@@ -10,7 +10,7 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -335,6 +335,8 @@ struct Inner {
     store: Arc<dyn TokenStore>,
     tokens: Mutex<Tokens>,
     signed_in: AtomicBool,
+    /// A browser or token response that predates sign-out cannot sign the listener back in.
+    sign_outs: AtomicU64,
 }
 
 impl fmt::Debug for Inner {
@@ -419,6 +421,7 @@ impl AuthCodeSource {
                 store,
                 tokens: Mutex::new(Tokens { access: None, refresh, scopes: None }),
                 signed_in,
+                sign_outs: AtomicU64::new(0),
             }),
         })
     }
@@ -446,6 +449,7 @@ impl AuthCodeSource {
     /// Forgets the listener: the access token in memory and the stored refresh token.
     pub async fn sign_out(&self) -> Result<(), CatalogError> {
         let mut tokens = self.inner.tokens.lock().await;
+        self.inner.sign_outs.fetch_add(1, Ordering::SeqCst);
         *tokens = Tokens::default();
         self.inner.signed_in.store(false, Ordering::SeqCst);
         self.inner.store.clear()
@@ -455,6 +459,7 @@ impl AuthCodeSource {
     /// The caller opens `SignIn::authorize_url` and then awaits `SignIn::finish`.
     pub async fn begin_sign_in(&self) -> Result<SignIn, CatalogError> {
         let inner = &self.inner;
+        let sign_outs = inner.sign_outs.load(Ordering::SeqCst);
         let pkce = Pkce::generate()?;
         let state = random_state()?;
         let listener = TcpListener::bind(("127.0.0.1", inner.config.redirect_port))
@@ -481,6 +486,7 @@ impl AuthCodeSource {
         }
         Ok(SignIn {
             inner: inner.clone(),
+            sign_outs,
             listener,
             authorize_url: url.to_string(),
             redirect_uri,
@@ -497,6 +503,7 @@ fn parse(text: &str) -> Result<Url, CatalogError> {
 /// A sign-in that has started: the listener is open and waits for the browser.
 pub struct SignIn {
     inner: Arc<Inner>,
+    sign_outs: u64,
     listener: TcpListener,
     authorize_url: String,
     redirect_uri: String,
@@ -524,8 +531,11 @@ impl SignIn {
     /// Waits for the browser to come back, checks it, trades the code for tokens and stores the
     /// refresh token. The listener closes before the trade starts.
     pub async fn finish(self, wait: Duration) -> Result<(), CatalogError> {
-        let Self { inner, listener, redirect_uri, verifier, state, .. } = self;
+        let Self { inner, sign_outs, listener, redirect_uri, verifier, state, .. } = self;
         let code = loopback::receive_code(listener, &state, wait).await?;
+        if inner.sign_outs.load(Ordering::SeqCst) != sign_outs {
+            return Err(CatalogError::NotReady);
+        }
         let request = Request::post_form(
             inner.token_url.clone(),
             vec![
@@ -544,8 +554,12 @@ impl SignIn {
         let Some(refresh) = granted.refresh else {
             return Err(CatalogError::Auth("the provider gave no refresh token".into()));
         };
-        inner.store.save(&refresh)?;
+        // Sign-out can also happen during the exchange. Check and save under its lock.
         let mut tokens = inner.tokens.lock().await;
+        if inner.sign_outs.load(Ordering::SeqCst) != sign_outs {
+            return Err(CatalogError::NotReady);
+        }
+        inner.store.save(&refresh)?;
         tokens.access = Some(granted.access);
         tokens.refresh = Some(refresh);
         tokens.scopes = granted.scopes;
@@ -937,6 +951,47 @@ mod tests {
         let f = flow(|_| MockReply::json(200, "{}")).await;
         assert_eq!(f.source.access_token().await.expect_err("none"), CatalogError::NotReady);
         assert!(f.server.requests().is_empty());
+    }
+
+    #[tokio::test]
+    async fn signing_out_while_waiting_for_tokens_keeps_the_store_empty() {
+        let asked = Arc::new(tokio::sync::Notify::new());
+        let sent = asked.clone();
+        let f = flow(move |_| {
+            sent.notify_one();
+            MockReply::json(200, &token_body("acc", 3600, Some("ref")))
+        })
+        .await;
+        let pending = f.source.begin_sign_in().await.expect("begin");
+        browser_returns(&pending, "early", &state_of(&pending));
+        let mut finish = std::pin::pin!(pending.finish(Duration::from_secs(5)));
+        tokio::select! {
+            biased;
+            () = asked.notified() => {}
+            _ = &mut finish => panic!("expected a pending response"),
+        }
+        f.source.sign_out().await.expect("out");
+        assert!(finish.await.is_err());
+        assert!(f.store.load().expect("load").is_none());
+        assert!(!f.source.ready());
+    }
+
+    #[tokio::test]
+    async fn signing_out_retires_an_unfinished_sign_in() {
+        let f = flow(|_| MockReply::json(200, &token_body("acc", 3600, Some("ref")))).await;
+        let pending = f.source.begin_sign_in().await.expect("begin");
+        f.source.sign_out().await.expect("out");
+        browser_returns(&pending, "late", &state_of(&pending));
+        let result = pending.finish(Duration::from_secs(5)).await;
+        assert!(f.store.load().expect("load").is_none(), "sign-out must leave the store empty");
+        assert!(!f.source.ready());
+        assert!(result.is_err());
+        assert!(f.server.requests().is_empty());
+
+        let next = f.source.begin_sign_in().await.expect("begin again");
+        browser_returns(&next, "new", &state_of(&next));
+        next.finish(Duration::from_secs(5)).await.expect("new sign-in");
+        assert!(f.source.ready());
     }
 
     #[tokio::test]

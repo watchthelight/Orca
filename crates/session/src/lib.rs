@@ -21,6 +21,7 @@ mod handover;
 mod host;
 mod ops;
 mod side;
+mod voice;
 
 pub use asks::{Ask, Asks};
 pub use chat::{CHAT_KEEP, Chat, ChatLine};

@@ -13,6 +13,7 @@ use self::words as w;
 use super::{SkyFields, act, alone, line, notice, quiet, switch};
 use crate::controls::Ui;
 use crate::doc::{self, Seg};
+use crate::field::Field;
 use crate::longtext::LongText;
 use crate::theme::{space, text};
 use crate::widgets::{Button, Kind, avatar_with, button};
@@ -41,7 +42,7 @@ pub mod words {
     pub const TURN_ON: &str = "Use friends";
     pub const SHOW_ONLINE: &str = "Show friends when I'm online";
     pub const LIST_POD: &str = "List my Pod under Join a Pod";
-    pub const LIST_POD_LINE: &str = "Anyone using Orca sees a listed Pod with your name, color, picture and service, and can ask to join. You decide about each person before they come in.";
+    pub const LIST_POD_LINE: &str = "Anyone using Orca can see your name, color, picture and service. If you turn off Pod approval, anyone who sees the listing can join automatically.";
     pub const SHARE_STATS: &str = "Keep our time together on Orca's service";
     pub const SHARE_STATS_LINE: &str = "With this on, and only for friends who turned it on too, Orca's service keeps your time together, your Pods, the days you listened, and the titles and artists of songs you played together, so they follow you to another computer. Turning it off deletes them.";
     pub const FORGET: &str = "Forget my Orca id";
@@ -133,6 +134,8 @@ pub enum PageState {
 /// One friend's own page.
 #[derive(Clone, Debug)]
 pub struct FriendPage {
+    /// The selected Orca id stays the same across renames and list refreshes.
+    pub id: String,
     pub name: String,
     pub hue: f64,
     pub state: PageState,
@@ -156,6 +159,9 @@ pub struct Beyond {
     pub friend: Option<FriendPage>,
     /// Profile's picture choices.
     pub picture: crate::screens::settings::picture::PictureView,
+    /// Profile's Liminal section: what it shows, and the field for the address.
+    pub liminal: crate::screens::settings::liminal::LiminalView,
+    pub liminal_url: Field,
 }
 
 /// The way back, a quiet 32 pixel icon button.

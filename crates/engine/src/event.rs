@@ -76,6 +76,8 @@ pub(crate) type Reply = oneshot::Sender<Result<(), Refusal>>;
 #[derive(Debug)]
 pub(crate) struct Request {
     pub(crate) command: Command,
+    /// For a caller that needs to identify its own single addition in the committed queue.
+    pub(crate) addition: Option<orca_protocol::ItemId>,
     pub(crate) reply: Reply,
 }
 

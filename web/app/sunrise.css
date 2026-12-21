@@ -1,7 +1,7 @@
 /* <wtl> project: orca | file: web/app/sunrise.css | author: watchthelight </wtl> */
 /* Static Sunrise palette from apps/desktop/src/styles/tokens.css. */
 html[data-theme="light"] {
-  color-scheme: light;
+  color-scheme: only light;
   background: #fff7d9;
 }
 [data-theme="light"] body {

@@ -1,5 +1,5 @@
 // <wtl> project: orca | file: crates/ui/src/window.rs | author: watchthelight </wtl>
-//! The window: one frameless window of Orca's own, drawn by Skia on Direct3D 12 with four
+//! The window: one frameless window of Orca's own, drawn by Skia on Direct3D 12 with up to four
 //! samples a pixel, as WebView2 draws its pages (docs/decisions/0025). It turns the pointer,
 //! the keyboard and a screen reader's requests into what the screen asked for, and draws a
 //! frame whenever something changed or a transition is on its way, and not otherwise.
@@ -16,7 +16,7 @@ use windows_gpu::Win32::Graphics::Dxgi::Common::{
 };
 use windows_gpu::Win32::Graphics::Dxgi::{
     DXGI_PRESENT, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_DISCARD,
-    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGISwapChain3,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIOutput, IDXGISwapChain3,
 };
 use windows_gpu::core::Interface;
 use winit::application::ApplicationHandler;
@@ -24,6 +24,7 @@ use winit::dpi::{LogicalPosition, LogicalSize, PhysicalPosition};
 use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as Pressed, NamedKey};
+use winit::platform::windows::MonitorHandleExtWindows;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{CursorIcon, ResizeDirection, Window, WindowAttributes, WindowId};
 
@@ -45,6 +46,28 @@ const BUFFERS: u32 = 3;
 /// measured (5.1 ms at p95, row drag, 2026-12-17) and well before the next refresh. A frame
 /// that takes longer is presented as soon as it is done.
 const PRESENT_AFTER_BEAT: Duration = Duration::from_millis(6);
+
+// At 165 Hz a whole refresh takes 6.06 ms. Sleeping for six plus the timer's
+// rounding cost a frame every few beats. Leave at least half a refresh free.
+fn present_delay(millihertz: Option<u32>) -> Duration {
+    let half = millihertz.and_then(|rate| Duration::from_millis(500_000).checked_div(rate));
+    half.map_or(PRESENT_AFTER_BEAT, |time| time.min(PRESENT_AFTER_BEAT))
+}
+
+#[cfg(test)]
+mod pacing_tests {
+    use super::*;
+
+    #[test]
+    fn leave_half_a_refresh_for_the_compositor_on_fast_displays() {
+        for rate in [None, Some(0), Some(60_000)] {
+            assert_eq!(present_delay(rate), Duration::from_millis(6));
+        }
+        for rate in [120_000, 165_000, 240_000] {
+            assert!(present_delay(Some(rate)) * 2 <= Duration::from_secs(1000) / rate);
+        }
+    }
+}
 
 /// What a window asks of the program around it.
 #[derive(Clone, Debug)]
@@ -206,14 +229,13 @@ impl<'a> Frame<'a> {
         out
     }
 
-    /// Where the scrolling region of this name stands and where it is going, as the last frame
-    /// left them: a list that builds only the rows it shows asks this. A picture drawn off
-    /// screen has regions at their tops.
+    /// This frame's offset before layout and the target, so a virtual list
+    /// can build the rows that will be visible when the frame is painted.
     pub fn scroll_of(&self, region: Key) -> (f32, f32) {
         if let Some((_, at)) = self.held_scrolls.iter().find(|(key, _)| *key == region) {
             return (*at, *at);
         }
-        self.scrolls.map_or((0.0, 0.0), |scrolls| (scrolls.offset(region), scrolls.target(region)))
+        self.scrolls.map_or((0.0, 0.0), |scrolls| (scrolls.preview(region), scrolls.target(region)))
     }
 
     /// For a picture drawn off screen: the region of this key stands scrolled by `offset`. The
@@ -317,7 +339,7 @@ pub trait App {
     /// are the sizes in pixels of the displays the system has.
     fn created(&mut self, _displays: &[(u32, u32)]) {}
 
-    /// The first frame was presented, which is the moment the window is shown.
+    /// The first frame was presented and the window has been shown.
     fn presented(&mut self) {}
 
     /// Whether a press on nothing is an event for the app ([`Event::Away`]): a popover is open.
@@ -330,6 +352,12 @@ pub trait App {
     /// window is not drawn anew: nothing shown moved, so nothing is made and nothing presented.
     fn changed(&mut self) -> bool {
         true
+    }
+
+    /// Overlay stages to paint once before the full screens and their crossings.
+    /// The first stage runs on the off-screen surface before the window accepts input.
+    fn warm_first(&mut self, _frame: &mut Frame) -> Vec<Node> {
+        Vec::new()
     }
 
     /// Screens the app can build that are not on show, for the window to paint out of sight
@@ -399,7 +427,7 @@ impl std::error::Error for RunError {}
 struct Screen {
     swap_chain: IDXGISwapChain3,
     buffers: Vec<sk::Surface>,
-    /// The four-sample surface every frame is drawn into first.
+    /// The off-screen surface every frame is drawn into first.
     sampled: Option<sk::Surface>,
     width: u32,
     height: u32,
@@ -417,9 +445,50 @@ struct Carried {
 /// The window while it is open.
 struct Open {
     window: Window,
+    monitor: isize,
+    present_delay: Duration,
     card: Card,
     screen: Screen,
     access: Adapter,
+}
+
+impl Open {
+    fn follow_monitor(&mut self) {
+        if let Some(monitor) = self.window.current_monitor()
+            && self.monitor != monitor.hmonitor()
+        {
+            self.monitor = monitor.hmonitor();
+            self.present_delay = present_delay(monitor.refresh_rate_millihertz());
+        }
+    }
+
+    fn beats(&self, vsync: &Vsync) {
+        vsync.want(self.monitor, || self.output());
+    }
+
+    fn output(&self) -> Option<IDXGIOutput> {
+        // On hybrid machines the swap chain can miss a display driven by the other card.
+        let matches = |output: &IDXGIOutput| {
+            // SAFETY: the description is copied from a live output.
+            unsafe { output.GetDesc() }.is_ok_and(|desc| desc.Monitor.0 as isize == self.monitor)
+        };
+        // SAFETY: plain queries on live DXGI objects. Enumeration ends at the first error.
+        unsafe {
+            if let Ok(output) = self.screen.swap_chain.GetContainingOutput()
+                && matches(&output)
+            {
+                return Some(output);
+            }
+            let adapters = (0..).map_while(|i| self.card.factory.EnumAdapters1(i).ok());
+            for adapter in adapters {
+                let mut outputs = (0..).map_while(|i| adapter.EnumOutputs(i).ok());
+                if let Some(output) = outputs.find(&matches) {
+                    return Some(output);
+                }
+            }
+        }
+        None
+    }
 }
 
 struct Runner<A: App> {
@@ -438,6 +507,7 @@ struct Runner<A: App> {
     open: Option<Open>,
     failed: Option<RunError>,
     tree: Option<Tree>,
+    text_percent: u32,
     pointer: Option<sk::Point>,
     hovered: Option<Key>,
     pressed: Option<Key>,
@@ -469,9 +539,11 @@ struct Runner<A: App> {
     shown: bool,
     /// How far the card's warming has come (`warm_step`): none once it is done.
     warm: Option<usize>,
+    /// How many initial steps draw an overlay before the screen crossings.
+    overlays: usize,
     /// The screens the app asked to have warmed, laid out, still to be painted.
     warming: Vec<Tree>,
-    /// The window is minimized (it reports a size of nothing).
+    /// Windows can report a nonzero icon size when minimized.
     minimized: bool,
     /// How the full window stood while the compact player is up.
     full: Option<FullWindow>,
@@ -497,6 +569,40 @@ struct FullWindow {
     size: winit::dpi::PhysicalSize<u32>,
     at: PhysicalPosition<i32>,
     maximized: bool,
+}
+
+/// Windows text size is separate from display DPI. Read it on startup and
+/// when returning from Settings, outside the animation loop.
+fn windows_text_percent() -> u32 {
+    use windows_gpu::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows_gpu::core::w;
+    #[cfg(debug_assertions)]
+    if let Some(percent) = std::env::var("ORCA_DEV_TEXT_PERCENT").ok().and_then(|s| s.parse().ok())
+    {
+        return percent;
+    }
+    let mut value = 100u32;
+    let mut size = size_of::<u32>() as u32;
+    // SAFETY: the destination and its length describe one live DWORD.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Accessibility"),
+            w!("TextScaleFactor"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some(std::ptr::from_mut(&mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    if read.is_ok() { value } else { 100 }
+}
+
+/// Enlarge text and its controls together, keeping the minimum layout
+/// available. A small window can show more of the requested size as it grows.
+fn content_scale(dpi: f32, size: (u32, u32), least: (f32, f32), percent: u32) -> f32 {
+    let requested = dpi * (percent.clamp(100, 225) as f32 / 100.0);
+    requested.min(size.0 as f32 / least.0).min(size.1 as f32 / least.1).max(dpi)
 }
 
 /// Whether the listener turned Windows' animation effects off (Settings, Accessibility, Visual
@@ -564,6 +670,7 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         open: None,
         failed: None,
         tree: None,
+        text_percent: windows_text_percent(),
         pointer: None,
         hovered: None,
         pressed: None,
@@ -585,6 +692,7 @@ pub fn run<A: App>(options: Options, app: A, ready: impl FnOnce(Waker)) -> Resul
         clicks: None,
         shown: false,
         warm: Some(0),
+        overlays: 0,
         warming: Vec::new(),
         minimized: false,
         full: None,
@@ -609,6 +717,104 @@ fn hwnd(window: &Window) -> Option<HWND> {
         RawWindowHandle::Win32(handle) => Some(HWND(handle.hwnd.get() as *mut _)),
         _ => None,
     }
+}
+
+/// WM_NCLBUTTONDOWN takes two signed screen coordinates packed into LPARAM.
+/// In particular, a monitor to the left of the primary has negative x.
+fn screen_point(x: i32, y: i32) -> isize {
+    (u32::from(x as u16) | (u32::from(y as u16) << 16)) as isize
+}
+
+/// Hand caption and border drags to Windows. winit 0.30.13 posts the address
+/// of a local POINTS instead of its value and ignores further drags until
+/// WM_EXITSIZEMOVE, which never comes if the move did not start.
+fn start_drag(window: &Window, edge: Option<ResizeDirection>) {
+    use windows_gpu::Win32::Foundation::{LPARAM, POINT, WPARAM};
+    use windows_gpu::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+    use windows_gpu::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTLEFT, HTRIGHT, HTTOP,
+        HTTOPLEFT, HTTOPRIGHT, PostMessageW, WM_NCLBUTTONDOWN,
+    };
+    let Some(handle) = hwnd(window) else { return };
+    let part = match edge {
+        None => HTCAPTION,
+        Some(ResizeDirection::North) => HTTOP,
+        Some(ResizeDirection::NorthEast) => HTTOPRIGHT,
+        Some(ResizeDirection::East) => HTRIGHT,
+        Some(ResizeDirection::SouthEast) => HTBOTTOMRIGHT,
+        Some(ResizeDirection::South) => HTBOTTOM,
+        Some(ResizeDirection::SouthWest) => HTBOTTOMLEFT,
+        Some(ResizeDirection::West) => HTLEFT,
+        Some(ResizeDirection::NorthWest) => HTTOPLEFT,
+    };
+    let mut point = POINT::default();
+    // SAFETY: on the window thread, with a live window and writable POINT.
+    // The posted message carries only values and outlives no borrowed data.
+    unsafe {
+        if let Err(error) = GetCursorPos(&mut point) {
+            log_error(&format!("cursor position: {error}"));
+            return;
+        }
+        let _ = ReleaseCapture();
+        if let Err(error) = PostMessageW(
+            Some(handle),
+            WM_NCLBUTTONDOWN,
+            WPARAM(part as usize),
+            LPARAM(screen_point(point.x, point.y)),
+        ) {
+            log_error(&format!("window drag: {error}"));
+        }
+    }
+}
+
+#[test]
+fn drag_coordinates_keep_both_signs_on_secondary_displays() {
+    for (x, y) in [(-1234, 32), (1120, -575), (-1920, -1080), (0, 0)] {
+        let packed = screen_point(x, y);
+        assert_eq!((i32::from(packed as i16), i32::from((packed >> 16) as i16)), (x, y));
+    }
+}
+
+/// Some Radeon drivers accept a multisampled target and submit its frames
+/// successfully but resolve them to black. Draw a known shape before the
+/// first window frame so a dark theme never counts as a graphics failure.
+fn resolves_colour(surface: &mut sk::Surface) -> bool {
+    let canvas = surface.canvas();
+    canvas.clear(sk::Color::RED);
+    let mut paint = sk::Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(sk::Color::GREEN);
+    canvas.draw_circle((4.0, 4.0), 3.5, &paint);
+    let info = sk::ImageInfo::new((8, 1), sk::ColorType::RGBA8888, sk::AlphaType::Premul, None);
+    // Check the centre and a point outside the circle, away from its edge.
+    let mut row = [0u8; 32];
+    surface.read_pixels(&info, &mut row, 32, (1, 4))
+        && row[12..16] == [0, 255, 0, 255]
+        && row[28..32] == [255, 0, 0, 255]
+}
+
+/// Keep the working count for later resizes. Never repeat a failed probe
+/// on every frame or expose the test colours to the swap chain.
+fn drawing_surface(
+    samples: &mut usize,
+    first: bool,
+    mut allocate: impl FnMut(usize) -> Option<sk::Surface>,
+) -> Option<sk::Surface> {
+    if *samples <= 1 {
+        return allocate(*samples);
+    }
+    match allocate(*samples) {
+        Some(surface) if !first => return Some(surface),
+        Some(mut surface) => {
+            if resolves_colour(&mut surface) {
+                return Some(surface);
+            }
+            log_error("multisample colour check failed, retrying with one sample");
+        }
+        None => log_error("could not allocate a multisample surface, retrying with one sample"),
+    }
+    *samples = 1;
+    allocate(1)
 }
 
 impl Screen {
@@ -672,17 +878,32 @@ impl Screen {
         Ok(())
     }
 
-    fn resize(&mut self, card: &mut Card, width: u32, height: u32) -> Result<(), NoCard> {
+    fn resize(
+        &mut self,
+        card: &mut Card,
+        width: u32,
+        height: u32,
+        mut log: Option<&mut FrameLog>,
+    ) -> Result<(), NoCard> {
         let (width, height) = (width.max(1), height.max(1));
         if (width, height) == (self.width, self.height) {
             return Ok(());
+        }
+        // Resize can run between frames. Keep its cost visible in the same trace as Present.
+        if let Some(log) = &mut log {
+            log.note("resize-start");
         }
         // The buffers are given back before the chain can be resized, and the card has to be
         // done with them.
         self.buffers.clear();
         self.sampled = None;
         // A failure here leaves the old frame on screen; the resize goes on all the same.
-        let _ = card.context.flush_submit_and_sync_cpu();
+        if card.context.flush_submit_and_sync_cpu().is_err() {
+            log_error(&card.failure("could not finish drawing before resize").to_string());
+        }
+        if let Some(log) = &mut log {
+            log.note("resize-buffers");
+        }
         // SAFETY: no reference to the old buffers is left.
         unsafe {
             self.swap_chain.ResizeBuffers(
@@ -694,6 +915,9 @@ impl Screen {
             )
         }
         .map_err(|e| NoCard(format!("the buffers could not be resized: {e}")))?;
+        if let Some(log) = log {
+            log.note("resize-wrap");
+        }
         self.width = width;
         self.height = height;
         self.wrap(card)
@@ -736,10 +960,20 @@ impl<A: App> Runner<A> {
             .create_window(attributes)
             .map_err(|e| RunError::Card(NoCard(e.to_string())))?;
         shadow(&window);
+        if let Some(handle) = hwnd(&window) {
+            crate::placement::watch(handle);
+        }
         let access = Adapter::with_event_loop_proxy(event_loop, &window, self.proxy.clone());
         let mut card = Card::new().map_err(RunError::Card)?;
+        if std::env::var("ORCA_SAMPLES").as_deref() == Ok("1") {
+            self.options.samples = 1;
+        }
         let screen = Screen::new(&mut card, &window).map_err(RunError::Card)?;
-        self.open = Some(Open { window, card, screen, access });
+        log::info!(target: "orca::graphics", "{} at {}x{}", card.name, screen.width, screen.height);
+        let mut open =
+            Open { window, monitor: 0, present_delay: PRESENT_AFTER_BEAT, card, screen, access };
+        open.follow_monitor();
+        self.open = Some(open);
         let proxy = self.proxy.clone();
         self.vsync = Vsync::start(move || {
             let _ = proxy.send_event(UserEvent::Beat);
@@ -749,15 +983,28 @@ impl<A: App> Runner<A> {
             .map(|monitor| (monitor.size().width, monitor.size().height))
             .collect();
         self.app.created(&displays);
-        self.draw();
+        self.draw().map_err(RunError::Card)?;
+        self.warm_step();
         if let Some(open) = &self.open {
             open.window.set_visible(true);
         }
+        self.app.presented();
         Ok(())
     }
 
     fn scale(&self) -> f32 {
-        self.open.as_ref().map_or(1.0, |open| open.window.scale_factor() as f32)
+        self.open.as_ref().map_or(1.0, |open| {
+            let dpi = open.window.scale_factor() as f32;
+            if self.full.is_some() || self.glide.is_some() {
+                return dpi;
+            }
+            content_scale(
+                dpi,
+                (open.screen.width, open.screen.height),
+                self.options.min_size,
+                self.text_percent,
+            )
+        })
     }
 
     fn logical_size(&self) -> (f32, f32) {
@@ -823,7 +1070,7 @@ impl<A: App> Runner<A> {
                     self.wake_at = Some(self.wake_at.map_or(at, |was| was.min(at)));
                 }
                 Command::TypingAt(rect) => {
-                    let scale = open.window.scale_factor();
+                    let scale = f64::from(self.scale());
                     open.window.set_ime_cursor_area(
                         winit::dpi::PhysicalPosition::new(
                             f64::from(rect.left) * scale,
@@ -885,7 +1132,7 @@ impl<A: App> Runner<A> {
     fn step_glide(&mut self) {
         let Some((glide, end)) = self.glide else { return };
         let Some(open) = &self.open else { return };
-        let (to, done) = glide.at(Instant::now());
+        let (to, done) = glide.step(Instant::now(), self.tweens.reduced);
         place_box(&open.window, to);
         if !done {
             return;
@@ -900,21 +1147,39 @@ impl<A: App> Runner<A> {
     /// refreshes (a pointer move, an engine wake) then never adds a second frame to one
     /// refresh, which held the next frame back and showed as a stutter (2026-12-17, row drag).
     fn request(&mut self) {
+        if self.minimized {
+            return;
+        }
         let Some(open) = &self.open else { return };
         match &self.vsync {
             Some(vsync) => {
                 self.beat_pending = true;
-                let chain = &open.screen.swap_chain;
-                // SAFETY: a plain COM call on the live swap chain.
-                vsync.want(true, || unsafe { chain.GetContainingOutput() }.ok());
+                open.beats(vsync);
             }
             None => open.window.request_redraw(),
         }
     }
 
     /// Builds the frame, lays it out and draws it.
-    fn draw(&mut self) {
+    fn redraw(&mut self) {
+        // A beat already in flight can arrive after minimization. Keep the full buffers.
+        if self.minimized {
+            return;
+        }
+        if let Err(error) = self.draw() {
+            self.dirty = false;
+            self.beat_pending = false;
+            self.beat_at = None;
+            if let Some(vsync) = &self.vsync {
+                vsync.stop();
+            }
+            log_error(&error.to_string());
+        }
+    }
+
+    fn draw(&mut self) -> Result<(), NoCard> {
         let began = self.frame_log.as_ref().map(|_| frame_log::now());
+        self.tweens.reduced = animations_off();
         self.step_glide();
         // The buffers follow the window's real size before anything is drawn: a window that
         // was just moved to a display of another scale would otherwise show one frame
@@ -922,12 +1187,16 @@ impl<A: App> Runner<A> {
         if let Some(open) = &mut self.open {
             let size = open.window.inner_size();
             if (size.width.max(1), size.height.max(1)) != (open.screen.width, open.screen.height)
-                && let Err(error) = open.screen.resize(&mut open.card, size.width, size.height)
+                && let Err(error) = open.screen.resize(
+                    &mut open.card,
+                    size.width,
+                    size.height,
+                    self.frame_log.as_mut(),
+                )
             {
                 log_error(&error.to_string());
             }
         }
-        self.tweens.reduced = animations_off();
         let now = Instant::now();
         self.tweens.frame(now);
         self.scrolls.reduced = self.tweens.reduced;
@@ -938,7 +1207,7 @@ impl<A: App> Runner<A> {
         self.run_commands();
         let (width, height) = self.logical_size();
         let scale = self.scale();
-        let tree = match Tree::new(node) {
+        let mut tree = match Tree::new(node) {
             Ok(mut tree) => match tree.layout(&self.fonts, width, height) {
                 Ok(()) => {
                     let scrolls = &mut self.scrolls;
@@ -946,13 +1215,11 @@ impl<A: App> Runner<A> {
                     tree
                 }
                 Err(error) => {
-                    log_error(&format!("layout: {error}"));
-                    return;
+                    return Err(NoCard(format!("layout: {error}")));
                 }
             },
             Err(error) => {
-                log_error(&format!("tree: {error}"));
-                return;
+                return Err(NoCard(format!("tree: {error}")));
             }
         };
         let laid = began.map(|_| frame_log::now());
@@ -968,42 +1235,62 @@ impl<A: App> Runner<A> {
                 rehovered = true;
             }
         }
-        let samples = self.options.samples;
-        let Some(open) = &mut self.open else { return };
+        let Some(open) = &mut self.open else { return Ok(()) };
         let (w, h) = (open.screen.width as i32, open.screen.height as i32);
         if open.screen.sampled.is_none() {
             let info =
                 sk::ImageInfo::new((w, h), sk::ColorType::RGBA8888, sk::AlphaType::Premul, None);
-            open.screen.sampled = sk::gpu::surfaces::render_target(
-                &mut open.card.context,
-                sk::gpu::Budgeted::Yes,
-                &info,
-                samples,
-                sk::gpu::SurfaceOrigin::TopLeft,
-                Some(&surface_props()),
-                false,
-                None,
-            );
+            open.screen.sampled =
+                drawing_surface(&mut self.options.samples, !self.shown, |samples| {
+                    sk::gpu::surfaces::render_target(
+                        &mut open.card.context,
+                        sk::gpu::Budgeted::Yes,
+                        &info,
+                        samples,
+                        sk::gpu::SurfaceOrigin::TopLeft,
+                        Some(&surface_props()),
+                        false,
+                        None,
+                    )
+                });
+            if !self.shown {
+                log::info!(target: "orca::graphics", "samples per pixel: {}", self.options.samples);
+            }
         }
-        let Some(sampled) = &mut open.screen.sampled else { return };
+        let sampled = open.screen.sampled.as_mut().ok_or_else(|| {
+            NoCard(format!("{} could not allocate a {w}x{h} drawing surface", open.card.name))
+        })?;
         {
             let canvas = sampled.canvas();
             canvas.clear(sk::Color::TRANSPARENT);
             canvas.save();
             canvas.scale((scale, scale));
-            if let Err(error) = tree.paint(canvas) {
-                log_error(&format!("paint: {error}"));
-            }
+            tree.set_samples(self.options.samples);
+            let painted = tree.paint(canvas);
             canvas.restore();
+            painted.map_err(|error| NoCard(format!("paint: {error}")))?;
         }
         let painted = began.map(|_| frame_log::now());
         let image = sampled.image_snapshot();
         // SAFETY: a plain COM call.
         let index = unsafe { open.screen.swap_chain.GetCurrentBackBufferIndex() } as usize;
-        let Some(buffer) = open.screen.buffers.get_mut(index) else { return };
+        let buffer = open
+            .screen
+            .buffers
+            .get_mut(index)
+            .ok_or_else(|| NoCard(format!("missing buffer {index}")))?;
         buffer.canvas().draw_image(&image, (0.0, 0.0), None);
-        if open.card.context.flush_and_submit_surface(buffer, None).is_err() {
-            return;
+        // The default Skia flush uses NoAccess. Only Present asks the D3D
+        // backend to transition this swap chain resource out of RENDER_TARGET.
+        let flushed = open.card.context.flush_surface_with_access(
+            buffer,
+            sk::surfaces::BackendSurfaceAccess::Present,
+            &sk::gpu::FlushInfo::default(),
+        );
+        let submitted = open.card.context.submit(sk::gpu::SyncCpu::No);
+        flushed.map_err(|error| open.card.failure(&format!("flush: {error:?}")))?;
+        if !submitted {
+            return Err(open.card.failure("could not submit the frame"));
         }
         let submitted = began.map(|_| frame_log::now());
         // SAFETY: a plain COM call. Zero: hand the frame over without waiting for a refresh;
@@ -1015,19 +1302,17 @@ impl<A: App> Runner<A> {
         // the compositor receives one frame a refresh, evenly, however long this one took to
         // draw. It takes the frame at its next refresh either way, so nothing shows later.
         if let Some(at) = self.beat_at.take() {
-            let hold = (at + PRESENT_AFTER_BEAT).saturating_duration_since(Instant::now());
+            let hold = (at + open.present_delay).saturating_duration_since(Instant::now());
             if !hold.is_zero() {
                 std::thread::sleep(hold);
             }
         }
-        let _ = unsafe { open.screen.swap_chain.Present(interval, DXGI_PRESENT::default()) };
+        unsafe { open.screen.swap_chain.Present(interval, DXGI_PRESENT::default()) }
+            .ok()
+            .map_err(|error| open.card.failure(&format!("Present: {error}")))?;
         let returned = began.map(|_| frame_log::now());
         self.presented.push(Instant::now());
-        let first = !self.shown;
         self.shown = true;
-        if first {
-            self.app.presented();
-        }
         if self.presented.len() > 4096 {
             self.presented.drain(..2048);
         }
@@ -1041,13 +1326,8 @@ impl<A: App> Runner<A> {
         let more =
             self.tweens.moving() || self.scrolls.moving() || rehovered || self.glide.is_some();
         match &self.vsync {
-            Some(vsync) => {
-                let chain = &open.screen.swap_chain;
-                // SAFETY: a plain COM call on the live swap chain.
-                vsync.want(more || self.beat_pending, || {
-                    unsafe { chain.GetContainingOutput() }.ok()
-                });
-            }
+            Some(vsync) if more || self.beat_pending => open.beats(vsync),
+            Some(vsync) => vsync.stop(),
             None if more => open.window.request_redraw(),
             None => {}
         }
@@ -1070,6 +1350,7 @@ impl<A: App> Runner<A> {
             self.stats_due = Some(Instant::now() + Duration::from_millis(60));
         }
         self.follow_typing();
+        Ok(())
     }
 
     /// Builds on the card, between frames and out of sight, what the first screen change would
@@ -1077,10 +1358,22 @@ impl<A: App> Runner<A> {
     /// blur the crossing steps through. One step a turn of the loop, so that a press is never
     /// left waiting for more than one of them.
     fn warm_step(&mut self) {
-        /// The blurs of a screen crossing as it clears (`transition::Effect::soften`).
-        const BLURS: [f32; 7] = [2.0, 1.6, 1.2, 0.9, 0.6, 0.3, 0.1];
+        // Restore the visible screen off-screen after the overlays. Its first
+        // plain draw can still compile a pipeline. Then rehearse its crossing.
+        const SCREEN: [(f32, f32); 9] = [
+            (1.0, 0.0),
+            (0.6, 0.0),
+            (0.6, 2.0),
+            (0.6, 1.6),
+            (0.6, 1.2),
+            (0.6, 0.9),
+            (0.6, 0.6),
+            (0.6, 0.3),
+            (0.6, 0.1),
+        ];
         let Some(step) = self.warm else { return };
-        if step == BLURS.len() + 1 {
+        let build = self.overlays + SCREEN.len();
+        if step == 0 || step == build {
             // The screens the app has, laid out here at the size of the window.
             // Built with tweens of their own, so that nothing of them is left in the window's.
             let (width, height) = self.logical_size();
@@ -1088,8 +1381,9 @@ impl<A: App> Runner<A> {
             let nodes = {
                 let mut frame =
                     Frame::still(&self.fonts, &mut tweens, (width, height), scale, &mut commands);
-                self.app.warm(&mut frame)
+                if step == 0 { self.app.warm_first(&mut frame) } else { self.app.warm(&mut frame) }
             };
+            self.warming.clear();
             for node in nodes {
                 if let Ok(mut tree) = Tree::new(node)
                     && tree.layout(&self.fonts, width, height).is_ok()
@@ -1097,22 +1391,29 @@ impl<A: App> Runner<A> {
                     self.warming.push(tree);
                 }
             }
-            self.warm = Some(step + 1);
-            return;
+            if step == 0 {
+                self.overlays = self.warming.len();
+            } else {
+                self.warm = Some(step + 1);
+                return;
+            }
         }
-        let first = BLURS.len() + 2;
+        let first = self.overlays + SCREEN.len() + 1;
+        let scale = self.scale();
         let Some(open) = &mut self.open else { return };
         if open.screen.sampled.is_none() || (step >= first + 2 * self.warming.len()) {
             self.warm = None;
             self.warming = Vec::new();
             return;
         }
-        let scale = open.window.scale_factor() as f32;
         let began = self.frame_log.as_ref().map(|_| frame_log::now());
         // Each screen is painted as it is, then as it is while it fades and clears.
-        let (tree, opacity, blur) = if step < first - 1 {
+        let (tree, opacity, blur) = if step < self.overlays {
+            (&mut self.warming[step], 1.0, 0.0)
+        } else if step < first - 1 {
             let Some(tree) = &mut self.tree else { return };
-            (tree, 0.6, if step == 0 { 0.0 } else { BLURS[step - 1] })
+            let (opacity, blur) = SCREEN[step - self.overlays];
+            (tree, opacity, blur)
         } else {
             let at = (step - first) / 2;
             let Some(tree) = self.warming.get_mut(at) else { return };
@@ -1123,13 +1424,22 @@ impl<A: App> Runner<A> {
             canvas.clear(sk::Color::TRANSPARENT);
             canvas.save();
             canvas.scale((scale, scale));
+            tree.set_samples(self.options.samples);
             if opacity < 1.0 {
                 let _ = tree.paint_crossing(canvas, opacity, blur);
             } else {
                 let _ = tree.paint(canvas);
             }
             canvas.restore();
-            let _ = open.card.context.flush_and_submit_surface(sampled, None);
+            if let Some(log) = &mut self.frame_log {
+                log.note("warm-painted");
+            }
+            if open.card.context.flush_and_submit_surface(sampled, None).is_err() {
+                log_error(&open.card.failure("could not submit the warm-up frame").to_string());
+                self.warm = None;
+                self.warming.clear();
+                return;
+            }
         }
         if let (Some(log), Some(began)) = (&mut self.frame_log, began) {
             log.warm(step, began, frame_log::now());
@@ -1144,7 +1454,7 @@ impl<A: App> Runner<A> {
         match self.tip.showing() {
             Some((text, anchor)) if !self.popup.shown() => {
                 let Some(open) = &self.open else { return };
-                let scale = open.window.scale_factor() as f32;
+                let scale = self.scale();
                 let origin = open.window.inner_position().unwrap_or_default();
                 let pointer = (
                     origin.x + (anchor.x * scale).round() as i32,
@@ -1273,7 +1583,7 @@ impl<A: App> Runner<A> {
     /// The edge of the window a press would resize from, within 6 pixels of it.
     fn edge(&self, point: sk::Point) -> Option<ResizeDirection> {
         let open = self.open.as_ref()?;
-        if !self.options.resizable || open.window.is_maximized() {
+        if !self.options.resizable || self.full.is_some() || open.window.is_maximized() {
             return None;
         }
         let (width, height) = self.logical_size();
@@ -1302,7 +1612,7 @@ impl<A: App> Runner<A> {
             ElementState::Pressed => {
                 if let Some(direction) = self.edge(point) {
                     if let Some(open) = &self.open {
-                        let _ = open.window.drag_resize_window(direction);
+                        start_drag(&open.window, Some(direction));
                     }
                     return;
                 }
@@ -1362,11 +1672,11 @@ impl<A: App> Runner<A> {
                     });
                     self.last_press = Some((now, point));
                     if let Some(open) = &self.open {
-                        if double {
+                        if double && self.full.is_none() && self.options.resizable {
                             open.window.set_maximized(!open.window.is_maximized());
                             self.last_press = None;
                         } else {
-                            let _ = open.window.drag_window();
+                            start_drag(&open.window, None);
                         }
                     }
                 }
@@ -1728,6 +2038,9 @@ fn access_tree(
 fn bring_forward(window: &Window) {
     window.set_visible(true);
     window.set_minimized(false);
+    if let Some(handle) = hwnd(window) {
+        crate::placement::recover(handle);
+    }
     window.focus_window();
 }
 
@@ -1853,10 +2166,15 @@ fn finish_glide(window: &Window, end: GlideEnd) {
             let _ = window.request_inner_size(was.size);
             window
                 .set_min_inner_size(Some(LogicalSize::new(f64::from(least.0), f64::from(least.1))));
-            if was.maximized {
-                window.set_maximized(true);
-            }
         }
+    }
+    if let Some(handle) = hwnd(window) {
+        crate::placement::recover(handle);
+    }
+    if let GlideEnd::Grow { was, .. } = end
+        && was.maximized
+    {
+        window.set_maximized(true);
     }
 }
 
@@ -1909,6 +2227,7 @@ fn within(rect: sk::Rect, point: sk::Point) -> bool {
 }
 
 fn log_error(message: &str) {
+    log::warn!(target: "orca::graphics", "{message}");
     eprintln!("orca-ui: {message}");
 }
 
@@ -1937,7 +2256,16 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        if self.shown && !self.dirty && self.warm.is_some() {
+        // A submitted frame clears dirty even when the next beat is already due.
+        // Leave that interval to live motion instead of queuing off-screen GPU work.
+        if self.shown
+            && !self.dirty
+            && self.warm.is_some()
+            && !self.beat_pending
+            && !self.tweens.moving()
+            && !self.scrolls.moving()
+            && self.glide.is_none()
+        {
             self.warm_step();
             if self.warm.is_some() {
                 event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now()));
@@ -1984,7 +2312,7 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
                         open.window.request_redraw();
                     }
                 } else if let Some(vsync) = &self.vsync {
-                    vsync.want(false, || None);
+                    vsync.stop();
                 }
             }
             UserEvent::Wake => {
@@ -2031,32 +2359,64 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
         }
         if let Some(open) = &mut self.open {
             open.access.process_event(&open.window, &event);
+            if matches!(
+                event,
+                WindowEvent::Moved(_)
+                    | WindowEvent::Resized(_)
+                    | WindowEvent::ScaleFactorChanged { .. }
+            ) {
+                open.follow_monitor();
+            }
         }
         match event {
             WindowEvent::CloseRequested => self.send(Event::CloseRequested),
             WindowEvent::Resized(size) => {
-                let gone = size.width == 0 || size.height == 0;
+                let gone = size.width == 0
+                    || size.height == 0
+                    || self
+                        .open
+                        .as_ref()
+                        .is_some_and(|open| open.window.is_minimized() == Some(true));
                 if gone != self.minimized {
                     self.minimized = gone;
+                    if gone {
+                        self.beat_pending = false;
+                        self.beat_at = None;
+                        if let Some(vsync) = &self.vsync {
+                            vsync.stop();
+                        }
+                    } else if let Some(handle) =
+                        self.open.as_ref().and_then(|open| hwnd(&open.window))
+                    {
+                        crate::placement::recover(handle);
+                    }
                     self.send(Event::Seen(!gone));
                 }
                 if gone {
                     return;
                 }
                 if let Some(open) = &mut self.open
-                    && let Err(error) = open.screen.resize(&mut open.card, size.width, size.height)
+                    && let Err(error) = open.screen.resize(
+                        &mut open.card,
+                        size.width,
+                        size.height,
+                        self.frame_log.as_mut(),
+                    )
                 {
                     log_error(&error.to_string());
                 }
                 self.dirty = true;
                 // Drawn at once, so the window never shows stretched buffers while it is sized.
-                self.draw();
+                self.redraw();
             }
             WindowEvent::ScaleFactorChanged { .. } => {
                 self.dirty = true;
                 self.request();
             }
             WindowEvent::Focused(focused) => {
+                if focused {
+                    self.text_percent = windows_text_percent();
+                }
                 self.active = focused;
                 self.dirty = true;
                 self.request();
@@ -2092,11 +2452,88 @@ impl<A: App> ApplicationHandler<UserEvent> for Runner<A> {
                 winit::event::Ime::Commit(text) => self.send(Event::Compose(Compose::Commit(text))),
                 winit::event::Ime::Enabled | winit::event::Ime::Disabled => {}
             },
-            WindowEvent::RedrawRequested => self.draw(),
+            WindowEvent::RedrawRequested => self.redraw(),
             _ => {}
         }
         if self.closing {
             event_loop.exit();
         }
+    }
+}
+
+#[cfg(test)]
+mod sample_tests {
+    use super::*;
+
+    #[test]
+    fn larger_text_preserves_the_layout_on_scaled_and_small_displays() {
+        let least = (880.0, 600.0);
+        assert_eq!(content_scale(1.0, (1100, 740), least, 120), 1.2);
+        assert_eq!(content_scale(1.5, (1650, 1200), least, 150), 1.875);
+        assert_eq!(content_scale(1.0, (1100, 660), least, 225), 1.1);
+        assert_eq!(content_scale(1.5, (880, 600), least, 225), 1.5);
+        assert_eq!(content_scale(1.5, (1650, 1200), least, 0), 1.5);
+    }
+
+    #[test]
+    fn a_working_target_retains_multisampling() {
+        let mut samples = 4;
+        let mut surface =
+            drawing_surface(&mut samples, true, |_| sk::surfaces::raster_n32_premul((32, 32)))
+                .expect("drawing surface");
+        assert_eq!(samples, 4);
+        assert!(resolves_colour(&mut surface));
+    }
+
+    #[test]
+    fn black_pixels_fall_back_once_and_stay_at_one_after_resize() {
+        let mut samples = 4;
+        let mut calls = Vec::new();
+        let mut allocate = |count| {
+            calls.push(count);
+            let mut surface = sk::surfaces::raster_n32_premul((32, 32))?;
+            if count == 4 {
+                // Simulate a successful readback of black pixels despite drawing.
+                surface.canvas().clear(sk::Color::BLACK);
+                surface.canvas().clip_rect(sk::Rect::default(), sk::ClipOp::Intersect, false);
+            }
+            Some(surface)
+        };
+        assert!(drawing_surface(&mut samples, true, &mut allocate).is_some());
+        assert!(drawing_surface(&mut samples, false, &mut allocate).is_some());
+        assert_eq!(calls, [4, 1, 1]);
+    }
+
+    #[test]
+    fn a_uniform_resolve_and_an_unreadable_target_both_fall_back() {
+        for size in [(32, 32), (1, 1)] {
+            let mut samples = 4;
+            let surface = drawing_surface(&mut samples, true, |count| {
+                if count == 1 {
+                    return sk::surfaces::raster_n32_premul((32, 32));
+                }
+                let mut surface = sk::surfaces::raster_n32_premul(size)?;
+                // A green centre by itself would miss a broken resolve outside the circle.
+                surface.canvas().clear(sk::Color::GREEN);
+                surface.canvas().clip_rect(sk::Rect::default(), sk::ClipOp::Intersect, false);
+                Some(surface)
+            });
+            assert!(surface.is_some());
+            assert_eq!(samples, 1);
+        }
+    }
+
+    #[test]
+    fn allocation_failure_retries_only_the_multisample_target() {
+        let mut samples = 4;
+        let mut calls = Vec::new();
+        assert!(
+            drawing_surface(&mut samples, false, |count| {
+                calls.push(count);
+                None
+            })
+            .is_none()
+        );
+        assert_eq!(calls, [4, 1]);
     }
 }

@@ -133,7 +133,7 @@ workflow of this repository built it.
 
 | Job | Machine | What it does |
 | --- | --- | --- |
-| `build` | Windows | Checks that the tag, `Cargo.toml` and `apps/desktop/package.json` name one version. Installs the packages and crates the lock files name, with no cache. Writes the notices (`scripts/notices/build.mjs`, over `apps/native`), fetches the closed attach scripts, builds `orca-native` in release with `ORCA_OBFUSCATE=1`, the notices and the client ids from the repository variables, checks that the seventeen player scripts inside the built program are each one expression Orca can call (`scripts/probes/embedded-scripts.mjs`), copies it to `out/Orca.exe`, signs it when signing is switched on, signs it with the update key and writes the update list (and reads it back with `update verify`), and writes the sums. `apps/native/build.rs` puts the icon, the version information (product Orca, the workspace version) and the manifest (common controls 6, per-monitor DPI awareness) into the file. |
+| `build` | Windows | Checks that the tag, `Cargo.toml` and `apps/desktop/package.json` name one version. Installs the packages and crates the lock files name, with no cache. Writes the notices (`scripts/notices/build.mjs`, over `apps/native`), fetches the closed attach scripts, builds `orca-native` in release with `ORCA_OBFUSCATE=1`, the notices and the client ids from the repository variables, checks that the twenty player scripts inside the built program are each one expression Orca can call (`scripts/probes/embedded-scripts.mjs`), copies it to `out/Orca.exe`, signs it when signing is switched on, signs it with the update key and writes the update list (and reads it back with `update verify`), and writes the sums. `apps/native/build.rs` puts the icon, the version information (product Orca, the workspace version) and the manifest (common controls 6, per-monitor DPI awareness) into the file. |
 | `verify` | a second Windows machine that built nothing | Checks the sums, the signature status, the version in the file's version resource and, if there is an update list, that it names this version and file. Starts `Orca.exe` from a scratch folder and checks after 25 s that it still runs, has a window named Orca and listens on no TCP port; starts it a second time with a link and checks that the second start ends with code 0 and one copy is left. Runs a copy named `Orca-Install.exe` and checks the installed program (the same bytes as the download, the same signature status), the Start menu link, the Installed apps entry (version, publisher, uninstall command), that the link scheme is the account's own and that nothing went into the machine-wide lists; checks that the installed copy shows its window and that a link opened through Windows reaches it and starts no second copy. Takes a picture of the screen. Runs the uninstall command and waits until the program, the link, the list entry and the link scheme are gone. |
 | `draft` | Linux, for a tag only | Checks the sums again, attests the files and makes the release draft from `docs/releases/<tag>.md` and nothing else, except the line "The files are not signed." under the notes of an unsigned build. The draft holds `Orca.exe`, the update list, the notices and the sums. Fails when the notes say "the files are not signed" and the build is signed. A version below 1.0 is marked as a prerelease. |
 
@@ -188,10 +188,11 @@ gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
    notes of a signed build do not say "the files are not signed", or the draft job stops. Move
    the entries under "Unreleased" in CHANGELOG.md to the version.
 3. Take the network records again (docs/evidence/network/README.md).
-4. Run a trial: `gh workflow run release.yml`, or "Run workflow" on the Actions page with the tag
-   field left empty. Everything is built and tried, and nothing is released. The files stay with
-   the run as an artifact for 30 days.
-5. Tag the commit and push the tag: `git tag v0.1.0`, then `git push origin v0.1.0`. A pushed tag
+4. Check the release commit and the local test results. Use the tag run for the build,
+   signing and Windows checks. Skip the separate trial unless the owner requests one.
+5. Merge the release pull request after CI passes. Run `git fetch origin main` and verify the
+   version on `origin/main`. Tag the tested commit there with `git tag v0.1.0 origin/main`,
+   then `git push origin v0.1.0`. The workflow checks that main contains the commit. A pushed tag
    is never moved. If something is wrong with it, the next version fixes it.
 6. The run leaves a draft. Read it, download the files, check them as above and with
    `update verify`, start the program once and run a copy named `Orca-Install.exe` over an

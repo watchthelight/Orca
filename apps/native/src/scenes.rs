@@ -19,17 +19,19 @@ use orca_interface::screens::intro::{self, intro as intro_screen};
 use orca_interface::screens::invite;
 use orca_interface::screens::name::{self, Join};
 use orca_interface::screens::pod::add::{self, Add, Tab};
-use orca_interface::screens::pod::art::backdrop_crossing;
+use orca_interface::screens::pod::art::Backdrop;
 use orca_interface::screens::pod::chat;
 use orca_interface::screens::pod::controls::keys as controls;
+use orca_interface::screens::pod::lyrics as lyrics_panel;
 use orca_interface::screens::pod::panel as panel_room;
 use orca_interface::screens::pod::people::keys as people;
 use orca_interface::screens::pod::queue::keys as queue;
 use orca_interface::screens::pod::queue::{self as lane, Held};
 use orca_interface::screens::pod::recap::{recap as recap_card, recap_of};
 use orca_interface::screens::pod::stage::keys as stage;
-use orca_interface::screens::pod::standing::{jump_off, queue_off};
+use orca_interface::screens::pod::standing::{Tuning, balance_off, jump_off, queue_off};
 use orca_interface::screens::pod::sync as sync_panel;
+use orca_interface::screens::pod::voice;
 use orca_interface::screens::pod::{BAR, Panel, Pod, luminous, pod};
 use orca_interface::screens::report::{self, Crash};
 use orca_interface::screens::settings::{self, Pane, Profile, Settings, Source};
@@ -38,7 +40,7 @@ use orca_interface::screens::settings_panes::{
     UpdatesPane, Usage,
 };
 use orca_interface::screens::standby;
-use orca_interface::sky::{SUNRISE_ELEVATION, Sky, painted, sky_at};
+use orca_interface::sky::{Ink, SUNRISE_ELEVATION, Sky, painted, sky_at};
 use orca_interface::strings::players as strings;
 use orca_interface::theme::Theme;
 use orca_interface::transition::{self, Effect, ways};
@@ -65,6 +67,62 @@ const UPDATE: Key = key("app.update");
 /// The key the compact player's faces cross under.
 const COMPACT_FACES: Key = key("compact.faces");
 
+/// Only the Pod actions fade. Keep their labels during exit without retaining the Pod.
+#[derive(Default)]
+pub struct PodBar {
+    action: Option<(Button<'static>, &'static str)>,
+    settings: bool,
+}
+
+impl PodBar {
+    fn draw(
+        &mut self,
+        ui: &mut Ui,
+        view: Option<&PodView>,
+        face: Face,
+        settings: bool,
+    ) -> Option<Node> {
+        use orca_interface::strings::invite as words;
+        use orca_ui::tree::taffy::prelude::*;
+        let t = ui.frame.tweens.presence(
+            key("app.pod-bar"),
+            view.is_some(),
+            ways::SCREEN_IN,
+            ways::SCREEN_OUT,
+        );
+        if let Some(view) = view {
+            self.settings = settings;
+            self.action = if !view.is_host() || view.stage == "over" || settings {
+                None
+            } else if face == Face::Invite {
+                Some((invite::queue_button(), ""))
+            } else {
+                Some((
+                    Button::new(people::INVITE, "invite", Kind::Quiet, "Invite"),
+                    if view.full() { words::FULL } else { "" },
+                ))
+            };
+        } else if t == 0.0 {
+            return None;
+        }
+        let mut group = Node::new(Style {
+            display: Display::Flex,
+            align_items: AlignItems::CENTER,
+            gap: Size { width: length(orca_interface::theme::space::S1), height: zero() },
+            ..Style::default()
+        })
+        .name("bar-group");
+        if let Some((action, title)) = &self.action {
+            group = group.child(button(ui, action.clone()).title(*title));
+        }
+        group = group.child(
+            icon_button(ui, GEAR, "settings", Icon::Settings, "Settings").toggled(self.settings),
+        );
+        group.item.inert = view.is_none();
+        Some(Effect::fade(t).apply(group))
+    }
+}
+
 /// How often the position of a playing track is drawn anew.
 const POSITION_EVERY: Duration = Duration::from_millis(250);
 /// How long the page waits for its window to arrive at the other size before it draws anyway
@@ -80,6 +138,7 @@ fn mark_of(player: Player) -> Mark {
         Player::YoutubeMusic => Mark::YoutubeMusic,
         Player::Qobuz => Mark::Qobuz,
         Player::AppleMusic => Mark::AppleMusic,
+        Player::SoundCloud => Mark::SoundCloud,
     }
 }
 
@@ -89,6 +148,80 @@ fn presence_word(presence: Option<Presence>) -> &'static str {
         Some(Presence::Running) => strings::RUNNING,
         Some(Presence::NotRunning) => strings::NOT_RUNNING,
         None => "",
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Light {
+    sky: Sky,
+    panel: orca_ui::sk::Color4f,
+    elevation: f64,
+    bearing: f64,
+}
+
+/// Keep the last drawn sky so a reversal can start midway through a turn.
+#[derive(Default)]
+pub struct Horizon {
+    target: Option<(Ink, bool)>,
+    shown: Option<Light>,
+    from: Option<(Light, u32)>,
+}
+
+impl Horizon {
+    fn draw(
+        &mut self,
+        tweens: &mut orca_ui::anim::Tweens,
+        elevation: f64,
+        bearing: Option<f64>,
+        held: bool,
+    ) -> Light {
+        use orca_interface::motion::duration;
+        const TURN: Key = key("sky.horizon");
+        let sky = sky_at(elevation);
+        let live = bearing.is_some();
+        let previous = self.target.replace((sky.ink, live));
+        // Switching to or from the real sun also moves the gradient when the
+        // foreground stays the same. Its bearing changes slightly every frame.
+        let changed = !held && previous.is_some_and(|(_, was_live)| was_live != live);
+        let crossed = previous.is_some_and(|(ink, _)| ink != sky.ink);
+        if tweens.reduced {
+            self.from = None;
+        } else if changed || crossed {
+            let ms = if changed { duration::SKY } else { duration::ENTER };
+            self.from = self.shown.take().map(|light| (light, ms));
+            tweens.set(TURN, 0.0);
+        } else if held && matches!(self.from, Some((_, duration::SKY))) {
+            // A hand on the dial takes over immediately.
+            self.from = None;
+        }
+        let mut light = Light {
+            panel: Theme::panel_for(sky.ink),
+            sky,
+            elevation,
+            // The gradient points away from the sun.
+            bearing: bearing.unwrap_or(orca_interface::chrome::STILL_ANGLE + 180.0),
+        };
+        if let Some((from, ms)) = &self.from {
+            let part = tweens.to(TURN, 1.0, *ms as f32, |t| t * t * (3.0 - 2.0 * t));
+            if part < 1.0 {
+                light.panel = orca_interface::theme::mix(light.panel, from.panel, part);
+                let t = f64::from(part);
+                light.sky = orca_interface::sky::mix_sky(&from.sky, &light.sky, t);
+                light.sky.stars = from.sky.stars + (light.sky.stars - from.sky.stars) * t;
+                if part < 0.5 {
+                    light.sky.ink = from.sky.ink;
+                }
+                if *ms == duration::SKY {
+                    let arc = (light.bearing - from.bearing + 180.0).rem_euclid(360.0) - 180.0;
+                    light.bearing = (from.bearing + arc * t).rem_euclid(360.0);
+                    light.elevation = from.elevation + (elevation - from.elevation) * t;
+                }
+            } else {
+                self.from = None;
+            }
+        }
+        self.shown = Some(light.clone());
+        light
     }
 }
 
@@ -132,6 +265,7 @@ impl Shell {
     fn night(
         &mut self,
         elevation: f64,
+        stars: f64,
         base: &Theme,
         covered: bool,
     ) -> Option<orca_interface::nightsky::Night> {
@@ -148,10 +282,10 @@ impl Shell {
         let when = match held {
             // `instantOf`: that time today, on the local clock.
             Some(minutes) => now + (minutes - local) * 60.0,
-            None if live => now,
+            // Stars still visible while returning to Sunrise fade at the saved place.
+            None if live || stars > 0.0 => now,
             None => return None,
         };
-        let stars = sky_at(elevation).stars;
         if stars <= 0.0 && heavens::glow_of(elevation) <= 0.0 {
             return None;
         }
@@ -390,29 +524,36 @@ impl Shell {
     /// fade over the time of a state change).
     fn cross_pages(&mut self, ui: &mut Ui, root: &mut Node) {
         let pane = self.settings_pane;
-        let id = Pane::ALL.iter().position(|each| *each == pane).unwrap_or(0) as u64;
+        let inner = self.more.beyond.inner;
+        let id = inner.map_or(pane as u64, |page| Pane::ALL.len() as u64 + page as u64);
         let shown = self.pages.show(
             ui.frame.tweens,
             transition::keys::PAGE,
             id,
-            pane,
+            (pane, inner),
             ways::LABEL_IN,
             ways::LABEL_OUT,
         );
         let mut leaving = Vec::new();
         let mut now = 1.0;
-        for (shown_pane, t) in shown {
-            if shown_pane == pane {
+        for ((shown_pane, shown_inner), t) in shown {
+            if (shown_pane, shown_inner) == (pane, inner) {
                 now = t;
                 continue;
             }
             // The page that leaves is built as it was, from the same state with its pane.
-            let was = std::mem::replace(&mut self.settings_pane, shown_pane);
-            let mut old = self.settings_node(ui);
-            self.settings_pane = was;
-            if let Some(page) = router::find_mut(&mut old, "settings-page") {
-                leaving.push((std::mem::take(page), t));
-            }
+            let mut view = self.settings_view();
+            view.pane = shown_pane;
+            self.more.beyond.inner = shown_inner;
+            let page = settings::page(
+                ui,
+                &view,
+                &mut self.settings_name,
+                &mut self.code_field,
+                &mut self.more.beyond,
+            );
+            self.more.beyond.inner = inner;
+            leaving.push((page, t));
         }
         router::cross_pages(root, now, leaving);
     }
@@ -426,8 +567,12 @@ impl Shell {
         {
             return root;
         }
+        self.covers.begin_frame();
         self.want_covers();
-        let sky: Sky = sky_at(elevation);
+        let held = self.sky_minutes().is_some();
+        let Light { sky, panel: dial_panel, elevation, bearing } =
+            self.horizon.draw(frame.tweens, elevation, bearing, held);
+        let bearing = Some(bearing);
         let ground = painted(&sky, bearing);
 
         // The artwork of what plays is the environment while a Pod shows it.
@@ -443,19 +588,34 @@ impl Shell {
                 .and_then(|item| key_of(item, player))
                 .and_then(|key| self.covers.backdrop(&key))
                 .is_some();
-        let base = Theme::of(&sky);
+        // Input follows the switch immediately, even halfway through a fade.
+        let covered = artwork.is_some() && self.store.flag(store::COVER_LIGHT, true);
+        let light = crate::artfade::cover_light(frame.tweens, artwork.is_some(), covered);
+        let artwork = artwork.filter(|_| light > 0.0).map(|(behind, front, progress)| Backdrop {
+            behind,
+            front,
+            progress,
+            light,
+        });
+        let base = Theme::painted(sky.ink, &ground);
         // The night sky behind the screen (Stars.svelte in Frame.svelte): out as the sky goes
         // dark, not while a cover lights the window over it.
-        orca_interface::nightsky::set_current(self.night(elevation, &base, artwork.is_some()));
-        let theme = if artwork.is_some() {
-            luminous(&base)
-        } else if self.compact_on {
-            compact_screen::luminous(&base)
-        } else {
-            base
-        };
-        // What the window wears, for the phone of Web Control (only while it runs).
-        self.tell_phone(&sky, ground.ground, &theme, artwork.is_some());
+        orca_interface::nightsky::set_current(self.night(
+            elevation,
+            sky.stars,
+            &base,
+            light >= 1.0,
+        ));
+        let sky_theme = if self.compact_on { compact_screen::luminous(&base) } else { base };
+        let cover_theme = luminous(&base);
+        let theme = sky_theme.toward_cover(cover_theme, light);
+        // The phone gets the chosen mode once, not a theme update on every frame.
+        self.tell_phone(
+            &sky,
+            ground.ground,
+            if covered { &cover_theme } else { &sky_theme },
+            covered,
+        );
         let mut ui = Ui { fonts, theme, frame };
 
         let mut actions: Vec<Node> = Vec::new();
@@ -477,9 +637,9 @@ impl Shell {
             // window takes.
             let seen = painted(&sky, bearing).ground;
             let mut root = window(ground, Node::default(), None);
-            if let Some((behind, front, t)) = artwork {
+            if let Some(artwork) = artwork {
                 let under = orca_ui::tree::rgba(seen[0], seen[1], seen[2], 1.0);
-                root.children.insert(1, backdrop_crossing(front, behind, t, under));
+                root.children.insert(1, artwork.node(under));
                 root.item.look.lcd = true;
             }
             return root;
@@ -524,25 +684,18 @@ impl Shell {
             }
             return root;
         }
-        let id = if self.in_pod_screen() {
+        let in_pod = self.in_pod_screen();
+        if let Some(group) = self.pod_bar.draw(
+            &mut ui,
+            self.view.as_ref().filter(|_| in_pod),
+            self.face,
+            self.pod_settings,
+        ) {
+            actions.push(group);
+        }
+        let id = if in_pod {
             let view = self.view.clone().unwrap_or_default();
             let hosting = view.role == "host";
-            if hosting && view.stage != "over" && !self.pod_settings {
-                if self.face == Face::Invite {
-                    actions.extend(invite::bar_actions(&mut ui, &view));
-                } else {
-                    // The way to the invitation says why when every seat is taken.
-                    let full = if view.full() { orca_interface::strings::invite::FULL } else { "" };
-                    actions.push(
-                        button(
-                            &mut ui,
-                            Button::new(people::INVITE, "invite", Kind::Quiet, "Invite"),
-                        )
-                        .title(full),
-                    );
-                }
-            }
-            actions.push(icon_button(&mut ui, GEAR, "settings", Icon::Settings, "Settings"));
             if self.pod_settings {
                 ids::SETTINGS
             } else if view.stage == "over"
@@ -597,18 +750,23 @@ impl Shell {
         }
         overlay = self.overlay_node(&mut ui);
         let hovered = ui.frame.hovered == Some(bar::SUNDIAL);
-        let dial = self.dial_view(hovered, artwork.is_some(), could, ui.frame.focused);
-        let title = title_bar_with(&mut ui, elevation, actions, dial.as_ref(), artwork.is_some());
+        let dial = self.dial_view(hovered, covered, could, ui.frame.focused);
+        ui.theme.panel = orca_interface::theme::mix(cover_theme.panel, dial_panel, light);
+        let title = title_bar_with(&mut ui, elevation, actions, dial.as_ref(), light);
+        ui.theme = theme;
         let mut root = window(ground, screen, Some(title));
         router::cross_screens(&mut root, now, leaving);
         if id == ids::SETTINGS {
             self.cross_pages(&mut ui, &mut root);
+        } else {
+            self.pages = Default::default();
+            ui.frame.tweens.forget(settings::keys::GLIDE);
         }
-        if let Some((behind, front, t)) = artwork {
+        if let Some(artwork) = artwork {
             let seen = painted(&sky, bearing).ground;
             let under = orca_ui::tree::rgba(seen[0], seen[1], seen[2], 1.0);
             // The artwork lies over the sky and under the screen and the title bar.
-            root.children.insert(1, backdrop_crossing(front, behind, t, under));
+            root.children.insert(1, artwork.node(under));
             root.item.look.lcd = true;
         }
         if let Some(node) = overlay {
@@ -670,6 +828,7 @@ impl Shell {
             })
             .collect();
         PlayerPane {
+            spotify_queue: self.store.flag(store::SPOTIFY_QUEUE, false),
             selected: mark_of(self.selected()),
             rows,
             accounts,
@@ -704,9 +863,9 @@ impl Shell {
         }
     }
 
-    fn settings_node(&mut self, ui: &mut Ui) -> Node {
+    fn settings_view(&mut self) -> Settings {
         let profile = self.picture_profile();
-        let view = Settings {
+        Settings {
             pane: self.settings_pane,
             profile,
             player: self.player_pane(),
@@ -725,8 +884,14 @@ impl Shell {
             privacy: PrivacyPane {
                 usage: self.usage.map(|enabled| Usage { enabled }),
                 discord_on: self.store.flag(store::DISCORD, false),
+                lyrics: Some(self.core.lyrics_state().on),
                 discord_available: self.discord.as_ref().map(|state| state.available),
                 discord_shown: self.discord.as_ref().is_some_and(|state| state.shown),
+                discord_retrying: self.discord.as_ref().is_some_and(|state| state.retrying),
+                discord_connection_failed: self
+                    .discord
+                    .as_ref()
+                    .is_some_and(|state| state.connection_failed),
                 preview: self.more.preview,
                 see_open: self.more.see_open,
             },
@@ -742,8 +907,13 @@ impl Shell {
                 in_pod: self.view.is_some(),
                 license_notice: self.more.license_notice.clone(),
             },
-        };
+        }
+    }
+
+    fn settings_node(&mut self, ui: &mut Ui) -> Node {
+        let view = self.settings_view();
         self.place_focus(ui.frame.focused);
+        self.sync_liminal();
         settings::settings_with(
             ui,
             &view,
@@ -771,6 +941,14 @@ impl Shell {
         {
             self.chat_seen = last.n;
         }
+        // No synced lyrics for the track: the panel shuts, and the lyrics button says why it
+        // cannot open (decision 0029).
+        let lyrics_state = self.core.lyrics_state();
+        let none = lyrics_state.on && lyrics_state.shown == orca_app::lyrics::Shown::NotFound;
+        if none && self.panel == Some(Panel::Lyrics) {
+            self.panel = None;
+            self.lyrics.closed();
+        }
         // A panel comes in over the queue and goes out again, the queue under it fading the
         // other way (`transition:screen`, `queue`).
         if self.panel.is_some() {
@@ -792,9 +970,9 @@ impl Shell {
         let room = panel_room::room(ui, BAR).0;
         let now = Instant::now();
         let (body, opened, leaving, arriving) = if which == Some(Panel::Add) {
-            self.want_library_covers();
+            let seen = self.prepare_library(ui.frame);
             self.body_begin(now, ui.frame.tweens.reduced);
-            let (parts, opened) = self.add_body(view, now);
+            let (parts, opened) = self.add_body(view, now, seen);
             let (body, leaving, arriving) = self.body_end(parts);
             (body, opened, leaving, arriving)
         } else {
@@ -806,7 +984,11 @@ impl Shell {
                 ui,
                 Add {
                     tab: self.add_tab,
-                    search: &mut self.add_search,
+                    search: if self.add_tab == Tab::Library {
+                        &mut self.stock.filter
+                    } else {
+                        &mut self.add_search
+                    },
                     note: &mut self.add_note,
                     library: self.finds.player().is_some(),
                     notes: view.reactions,
@@ -827,7 +1009,29 @@ impl Shell {
             Some(Panel::Chat) => {
                 Some(chat::chat_said(ui, view, &mut self.chat_field, room, self.gaps.chat.said))
             }
+            Some(Panel::Voice) => {
+                if self.panel == which {
+                    let interval = if ui.frame.tweens.reduced { 1000 } else { 125 };
+                    ui.frame.command(Command::WakeAt(now + Duration::from_millis(interval)));
+                }
+                Some(voice::menu(
+                    ui,
+                    view,
+                    &self.call.timeline,
+                    now,
+                    &self.call.details(
+                        self.telemetry.as_ref().and_then(|t| t.tuning).map_or(0, |t| t.offset_ms),
+                        self.telemetry.as_ref().is_some_and(|t| t.utc_checked),
+                        view.role == "host",
+                    ),
+                    self.call.audible,
+                ))
+            }
             Some(Panel::Control) => Some(self.phone_panel(ui, room)),
+            Some(Panel::Lyrics) => {
+                let elapsed = self.view_at.elapsed().as_millis() as u64;
+                Some(self.lyrics.panel(ui, &self.core, view, elapsed, &mut self.out))
+            }
             _ => None,
         };
         let notice = self.said_now().map(str::to_owned);
@@ -879,6 +1083,8 @@ impl Shell {
             reacting,
             dedication: &dedication,
             crossing: crossing.as_ref(),
+            lyrics: true,
+            lyrics_none: none,
         };
         let mut node = pod(ui, &shown, panel, BAR);
         if let Some(panel) = router::find_mut(&mut node, "panel") {
@@ -894,11 +1100,44 @@ impl Shell {
         node
     }
 
+    fn discord_status_visible(&self) -> bool {
+        self.settings_pane == Pane::Privacy
+            && (self.screen == Screen::Settings || self.pod_settings)
+            && self.store.flag(store::DISCORD, false)
+            && self.discord.as_ref().is_none_or(|state| state.available)
+    }
+
+    // Only poll the visible directory. A read schedules its own retry beyond
+    // the service timeout. A reply schedules the next ordinary refresh.
+    pub(crate) fn presence_due(&self) -> Option<Instant> {
+        if !self.seen || self.friends_on != Some(true) || self.starting.is_some() {
+            return None;
+        }
+        if self.pod_settings || self.screen == Screen::Settings {
+            if self.settings_pane != Pane::Friends || self.more.beyond.friend.is_some() {
+                return None;
+            }
+        } else if self.view.is_some() {
+            return None;
+        } else if self.screen == Screen::Join {
+            return self.gaps.listed_due;
+        } else if self.screen != Screen::Friends {
+            return None;
+        }
+        if self.friends.busy || self.more.friends_busy || self.removing.is_some() {
+            return None;
+        }
+        self.gaps.friends_due
+    }
+
     /// When the window next has to be drawn though nothing changed.
     fn wake(&self, frame: &mut Frame) {
         let now = Instant::now();
         let mut at: Option<Instant> = None;
         let mut soonest = |when: Instant| at = Some(at.map_or(when, |was| was.min(when)));
+        if self.discord_status_visible() {
+            soonest(self.next_discord);
+        }
         if let Some(since) = self.connecting_since
             && since + WAIT > now
         {
@@ -916,7 +1155,9 @@ impl Shell {
             soonest(now + Duration::from_millis(8));
         }
         if self.panel == Some(Panel::Add) {
-            if let Some(until) = self.finds.rest_until {
+            if self.finds.reach_read
+                && let Some(until) = self.finds.rest_until
+            {
                 soonest(until);
             }
             // A row that is on its way into the queue says so once a moment has passed.
@@ -928,6 +1169,14 @@ impl Shell {
             if let Some(at) = self.library_wake(now) {
                 soonest(at);
             }
+        }
+        if self.panel == Some(Panel::Lyrics)
+            && let Some(at) = self.lyrics.wake(now)
+        {
+            soonest(at);
+        }
+        if let Some(at) = self.presence_due() {
+            soonest(at);
         }
         if let Some(at) = self.heart_wake(now) {
             soonest(at);
@@ -1007,8 +1256,7 @@ impl Shell {
             soonest(now + Duration::from_millis(8));
         }
         if self.gaps.dial.running() {
-            // The panel is opening or the sun is under way: the next frame is asked for.
-            soonest(now + Duration::from_millis(8));
+            frame.tweens.request_frame();
         }
         if let Some(at) = self.moves.iter().filter_map(|each| each.answered).min() {
             soonest(at + crate::reorder::SETTLE);
@@ -1027,10 +1275,22 @@ impl Shell {
         if self.switching.is_some_and(|since| now >= since + SWITCH_PATIENCE) {
             self.switching = None;
         }
-        if now >= self.next_discord
-            && self.settings_pane == Pane::Privacy
-            && (self.screen == Screen::Settings || self.pod_settings)
-        {
+        if let Some(due) = self.presence_due().filter(|due| now >= *due) {
+            // A window restored after sleep must not offer old invitations.
+            let expired = now.duration_since(due) >= Duration::from_secs(12);
+            if self.screen == Screen::Join && !self.pod_settings {
+                if expired {
+                    self.clear_listed();
+                }
+                self.load_listed();
+            } else {
+                if expired {
+                    self.clear_hosting();
+                }
+                self.load_friends();
+            }
+        }
+        if now >= self.next_discord && self.discord_status_visible() {
             self.discord = Some(self.core.discord_state());
             self.next_discord = now + Duration::from_secs(2);
         }
@@ -1338,8 +1598,7 @@ impl Shell {
         } else {
             for (index, player) in Player::ALL.iter().enumerate() {
                 if pressed == sub(home::keys::MENU, index as u64) {
-                    self.picked = Some(*player);
-                    self.store.set(store::PLAYER, store::player_id(*player));
+                    self.remember_player(*player);
                     self.menu_open = false;
                 }
             }
@@ -1456,8 +1715,7 @@ impl Shell {
             let at = at as u64;
             if pressed == sub(panes::keys::PLAYER, at) {
                 let changed = self.picked != Some(player);
-                self.picked = Some(player);
-                self.store.set(store::PLAYER, store::player_id(player));
+                self.remember_player(player);
                 if changed {
                     self.felt_at("player", "Saved");
                 }
@@ -1480,7 +1738,11 @@ impl Shell {
                 return;
             }
         }
-        if pressed == panes::keys::CLEAR {
+        if pressed == panes::keys::SPOTIFY_QUEUE {
+            let on = !self.store.flag(store::SPOTIFY_QUEUE, false);
+            self.store.set_flag(store::SPOTIFY_QUEUE, on);
+            self.core.set_spotify_queue(on);
+        } else if pressed == panes::keys::CLEAR {
             match self.core.clear_matches() {
                 Ok(0) => self.say("No matches were saved."),
                 Ok(_) => self.say("Matches cleared."),
@@ -1516,6 +1778,14 @@ impl Shell {
                 self.set_usage(!on);
                 self.felt_at("privacy", "Saved");
             }
+        } else if pressed == panes::keys::LYRICS {
+            let on = !self.core.lyrics_state().on;
+            self.spawn(move |core, _| {
+                Box::pin(async move {
+                    core.lyrics_set(on).await;
+                })
+            });
+            self.felt_at("privacy", "Saved");
         } else if pressed == panes::keys::DISCORD
             && self.discord.as_ref().is_some_and(|state| state.available)
         {
@@ -1555,6 +1825,11 @@ impl Shell {
             self.say("Copied");
         } else if pressed == panes::keys::SEND_LOGS {
             self.open_logs();
+        } else if pressed == panes::keys::SPONSOR {
+            let core = self.core.clone();
+            self.core.spawn(async move {
+                let _ = core.open_page("sponsor");
+            });
         } else if pressed == panes::keys::SHOW_INTRO && self.view.is_none() {
             self.intro_owed = store::Owed::All;
             self.intro = intro::Intro::first();
@@ -1754,6 +2029,24 @@ impl Shell {
     fn panel_keys(&mut self, pressed: Key, view: &PodView) -> bool {
         let toggle =
             |now: Option<Panel>, panel| if now == Some(panel) { None } else { Some(panel) };
+        if pressed == voice::OPEN {
+            self.panel = toggle(self.panel, Panel::Voice);
+            self.watch_call();
+            return true;
+        }
+        if self.panel == Some(Panel::Voice) && pressed == voice::CUE {
+            self.call.toggle_cue();
+            self.watch_call();
+            return true;
+        }
+        if self.panel == Some(Panel::Voice)
+            && let Some(mode) = voice::choice(pressed)
+        {
+            if view.stage == "open" && view.voices.is_some() {
+                self.choose_voice(if voice::mine(view) == Some(mode) { "off" } else { mode });
+            }
+            return true;
+        }
         if pressed == controls::SYNC {
             self.panel = toggle(self.panel, Panel::Sync);
             self.read_presets();
@@ -1765,6 +2058,25 @@ impl Shell {
             if self.panel == Some(Panel::Chat) && view.chat_on {
                 self.out.push(Command::Focus(chat::keys::FIELD));
             }
+            return true;
+        }
+        if pressed == controls::LYRICS {
+            // The button of a track with no lyrics is off: it says why in its tooltip.
+            if self.core.lyrics_state().shown == orca_app::lyrics::Shown::NotFound {
+                return true;
+            }
+            self.panel = toggle(self.panel, Panel::Lyrics);
+            self.lyrics.closed();
+            return true;
+        }
+        if pressed == lyrics_panel::keys::SWITCH {
+            // The switch asks the library, which looks lyrics up only while it is on.
+            let on = !self.core.lyrics_state().on;
+            self.spawn(move |core, _| {
+                Box::pin(async move {
+                    core.lyrics_set(on).await;
+                })
+            });
             return true;
         }
         if pressed == controls::PHONE {
@@ -1783,8 +2095,10 @@ impl Shell {
             return true;
         }
         if pressed == add::keys::BACK
+            || pressed == voice::BACK
             || pressed == sync_panel::keys::BACK
             || pressed == chat::keys::BACK
+            || pressed == lyrics_panel::keys::BACK
             || pressed == orca_interface::screens::pod::phone::keys::BACK
         {
             // The way back of an add panel with a list open in place closes the list first.
@@ -1792,9 +2106,11 @@ impl Shell {
                 return true;
             }
             let opener = match self.panel {
+                Some(Panel::Voice) => voice::OPEN,
                 Some(Panel::Sync) => controls::SYNC,
                 Some(Panel::Chat) => controls::CHAT,
                 Some(Panel::Control) => controls::PHONE,
+                Some(Panel::Lyrics) => controls::LYRICS,
                 _ => queue::ADD,
             };
             self.close_panel(opener);
@@ -1817,28 +2133,36 @@ impl Shell {
     }
 
     /// The sync panel's presets and buttons.
-    fn sync_keys(&mut self, pressed: Key, view: &PodView) -> bool {
+    fn current_tuning(&self) -> Tuning {
+        self.draft
+            .map(|(tuning, _)| tuning)
+            .or_else(|| self.telemetry.as_ref().and_then(|t| t.tuning))
+            .unwrap_or_default()
+    }
+
+    fn set_tuning(&mut self, tuning: Tuning, commit: bool) {
+        let tuning = tuning.clamped();
+        self.draft = Some((tuning, Instant::now() + SETTLE));
+        if commit {
+            self.send_sync(orca_engine::Command::Tuning { tuning });
+        }
+    }
+
+    pub(crate) fn sync_keys(&mut self, pressed: Key, view: &PodView) -> bool {
         let presets = self.core.sync_presets();
         let sets = [presets.balanced, presets.precision, presets.smooth];
         for (at, preset) in sets.iter().enumerate() {
             if pressed == sub(sync_panel::keys::PRESET, at as u64) {
                 // A preset leaves the shift the person set by hand alone.
-                let mut next = serde_json::to_value(preset).unwrap_or_default();
-                let offset = self
-                    .telemetry
-                    .as_ref()
-                    .and_then(|t| t.tuning)
-                    .map_or(f64::from(presets.balanced.offset_ms), |t| t.offset_ms);
-                next["offset_ms"] = serde_json::json!(offset);
-                self.send(serde_json::json!({"do": "tuning", "tuning": next}));
+                let offset_ms = self.current_tuning().offset_ms;
+                self.set_tuning(Tuning { offset_ms, ..*preset }, true);
                 return true;
             }
         }
         if pressed == sync_panel::keys::RESTORE {
-            let next = serde_json::to_value(presets.balanced).unwrap_or_default();
-            self.send(serde_json::json!({"do": "tuning", "tuning": next}));
+            self.set_tuning(presets.balanced, true);
         } else if pressed == sync_panel::keys::RESYNC {
-            self.send(serde_json::json!({"do": "resync"}));
+            self.send_sync(orca_engine::Command::Resync);
         } else if pressed == sync_panel::keys::RESET_CLOCK {
             self.send(serde_json::json!({"do": "reset_clock"}));
         } else if pressed == sync_panel::keys::FOLLOW {
@@ -2012,12 +2336,13 @@ impl Shell {
             self.moves.retain(|each| each.key != asked);
             return;
         };
+        let turn = self.turn;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = core.pod_command(command).await;
                 if let Err(refusal) = &result {
                     let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
-                    inbox.post(crate::inbox::Msg::Declined(said));
+                    inbox.post(crate::inbox::Msg::Declined(turn, said));
                 }
                 inbox.post(crate::inbox::Msg::Moved { key: asked, ok: result.is_ok() });
             })
@@ -2042,12 +2367,13 @@ impl Shell {
             asked: Instant::now(),
             remove: true,
         });
+        let turn = self.turn;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = core.pod_command(command).await;
                 if let Err(refusal) = &result {
                     let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
-                    inbox.post(crate::inbox::Msg::Declined(said));
+                    inbox.post(crate::inbox::Msg::Declined(turn, said));
                 }
                 inbox.post(crate::inbox::Msg::Moved { key: asked, ok: result.is_ok() });
             })
@@ -2080,38 +2406,38 @@ impl Shell {
                 self.send(serde_json::json!({"do": "volume", "level": level}));
             }
         } else if let Some(presets) = self.presets {
-            let (field, limit) = if key == sync_panel::keys::THRESHOLD {
-                ("threshold_ms", presets.limits.threshold_ms)
-            } else if key == sync_panel::keys::INTERVAL {
-                ("cooldown_ms", presets.limits.cooldown_ms)
-            } else if key == sync_panel::keys::OFFSET {
-                ("offset_ms", presets.limits.offset_ms)
-            } else {
+            let Some((_, limit)) = self.sync_slider(key, presets.limits) else { return };
+            if !at.is_finite() || limit.step <= 0.0 {
                 return;
-            };
-            let base = self
-                .draft
-                .map(|(tuning, _)| tuning)
-                .or_else(|| self.telemetry.as_ref().and_then(|t| t.tuning))
-                .unwrap_or(presets.balanced);
-            // The browser's range control keeps to its step from its least.
-            let raw = limit.least + f64::from(at) * (limit.most - limit.least);
-            let value = if limit.step > 0.0 {
-                (limit.least + ((raw - limit.least) / limit.step).round() * limit.step)
-                    .clamp(limit.least, limit.most)
+            }
+            let steps = (f64::from(at) * (limit.most - limit.least) / limit.step).round();
+            let value = (limit.least + steps * limit.step).clamp(limit.least, limit.most);
+            let mut next = self.current_tuning();
+            if key == sync_panel::keys::THRESHOLD {
+                next.threshold_ms = value as u32;
+            } else if key == sync_panel::keys::INTERVAL {
+                next.cooldown_ms = value as u32;
             } else {
-                raw
-            };
-            let mut next = base;
-            match field {
-                "threshold_ms" => next.threshold_ms = value,
-                "cooldown_ms" => next.cooldown_ms = value,
-                _ => next.offset_ms = value,
+                next.offset_ms = value as i32;
             }
-            self.draft = Some((next, now + SETTLE));
-            if last && let Ok(tuning) = serde_json::to_value(next) {
-                self.send(serde_json::json!({"do": "tuning", "tuning": tuning}));
-            }
+            self.set_tuning(next, last);
+        }
+    }
+
+    fn sync_slider(
+        &self,
+        key: Key,
+        limits: sync_panel::Limits,
+    ) -> Option<(f64, sync_panel::Limit)> {
+        let tuning = self.current_tuning();
+        if key == sync_panel::keys::THRESHOLD {
+            Some((f64::from(tuning.threshold_ms), limits.threshold_ms))
+        } else if key == sync_panel::keys::INTERVAL {
+            Some((f64::from(tuning.cooldown_ms), limits.cooldown_ms))
+        } else if key == sync_panel::keys::OFFSET {
+            Some((f64::from(tuning.offset_ms), limits.offset_ms))
+        } else {
+            None
         }
     }
 
@@ -2155,39 +2481,16 @@ impl Shell {
             return false;
         }
         let Some(focused) = frame.focused else { return false };
-        let sliders =
-            [sync_panel::keys::THRESHOLD, sync_panel::keys::INTERVAL, sync_panel::keys::OFFSET];
-        let Some(which) = sliders.iter().position(|slider| *slider == focused) else {
-            return false;
-        };
+        self.sync_slider_key(focused, *named)
+    }
+
+    pub(crate) fn sync_slider_key(&mut self, focused: Key, named: NamedKey) -> bool {
         let Some(presets) = self.presets else { return false };
-        let Some(tuning) =
-            self.telemetry.as_ref().and_then(|t| t.tuning).or(Some(presets.balanced))
-        else {
+        let Some((value, limit)) = self.sync_slider(focused, presets.limits) else { return false };
+        let Some(next) = ranged(named, value, limit.least, limit.most, limit.step) else {
             return false;
         };
-        let limits = presets.limits;
-        let (field, now, limit) = match which {
-            0 => ("threshold_ms", tuning.threshold_ms, limits.threshold_ms),
-            1 => ("cooldown_ms", tuning.cooldown_ms, limits.cooldown_ms),
-            _ => ("offset_ms", tuning.offset_ms, limits.offset_ms),
-        };
-        let Some(next) = ranged(*named, now, limit.least, limit.most, limit.step) else {
-            return false;
-        };
-        let mut value = serde_json::json!({
-            "clock_interval_ms": tuning.clock_interval_ms,
-            "clock_window": tuning.clock_window,
-            "observe_interval_ms": tuning.observe_interval_ms,
-            "deadband_ms": tuning.deadband_ms,
-            "threshold_ms": tuning.threshold_ms,
-            "cooldown_ms": tuning.cooldown_ms,
-            "start_lead_ms": tuning.start_lead_ms,
-            "corrections_per_minute": tuning.corrections_per_minute,
-            "offset_ms": tuning.offset_ms,
-        });
-        value[field] = serde_json::json!(next);
-        self.send(serde_json::json!({"do": "tuning", "tuning": value}));
+        self.slide_to(focused, ((next - limit.least) / (limit.most - limit.least)) as f32, true);
         true
     }
 
@@ -2377,7 +2680,7 @@ impl Shell {
         } else if pressed == stage::FOLLOW {
             self.send(serde_json::json!({"do": "follow", "on": true}));
         } else if pressed == stage::RESYNC {
-            self.send(serde_json::json!({"do": "resync"}));
+            self.send_sync(orca_engine::Command::Resync);
         } else if pressed == controls::COMPACT {
             self.compact(true);
         } else if pressed == queue::CLEAR {
@@ -2392,6 +2695,13 @@ impl Shell {
         } else if pressed == queue::SHUFFLE {
             self.news.shuffled(Instant::now());
             self.send(serde_json::json!({"do": "shuffle"}));
+        } else if pressed == queue::BALANCE {
+            // Off, with its reason in the tooltip, when locked, alone or balanced already: no
+            // request goes out, and the host is asked only when there is something to do.
+            if balance_off(view).is_none() {
+                self.news.balanced(Instant::now());
+                self.send(serde_json::json!({"do": "balance"}));
+            }
         } else if pressed == queue::REPEAT {
             let next = match view.queue.repeat.as_str() {
                 "off" => "queue",
@@ -2523,7 +2833,20 @@ impl Shell {
         }
         match self.panel {
             Some(Panel::Add) => {
-                let a = self.add_search.event(add::keys::FIELD, event, frame, false);
+                let a = if self.add_tab == Tab::Library {
+                    let outcome = self.stock.filter.event(add::keys::FILTER, event, frame, false);
+                    if outcome.changed {
+                        self.filter_playlists();
+                    }
+                    outcome
+                } else {
+                    let outcome = self.add_search.event(add::keys::FIELD, event, frame, false);
+                    // A catalog reply can reach the inbox before the next frame.
+                    if outcome.changed {
+                        self.finds.watch(&self.add_search.text, Instant::now());
+                    }
+                    outcome
+                };
                 let b = self.add_note.event(add::keys::NOTE, event, frame, false);
                 a.taken || b.taken
             }
@@ -2551,14 +2874,15 @@ impl Shell {
             self.gaps.chat.done(false, &self.chat_field.text);
             return;
         };
+        let turn = self.turn;
         self.spawn(move |core, inbox| {
             Box::pin(async move {
                 let result = core.pod_command(command).await;
                 if let Err(refusal) = &result {
                     let said = serde_json::to_value(refusal).unwrap_or(serde_json::Value::Null);
-                    inbox.post(crate::inbox::Msg::Declined(said));
+                    inbox.post(crate::inbox::Msg::Declined(turn, said));
                 }
-                inbox.post(crate::inbox::Msg::ChatDone { ok: result.is_ok() });
+                inbox.post(crate::inbox::Msg::ChatDone { turn, ok: result.is_ok() });
             })
         });
     }
@@ -2578,6 +2902,20 @@ impl Shell {
                 self.place_enter();
             }
             return lat.taken || lon.taken;
+        }
+        if self.settings_pane == Pane::Profile {
+            let url = self.more.beyond.liminal_url.event(
+                orca_interface::screens::settings::liminal::keys::URL,
+                event,
+                frame,
+                false,
+            );
+            if url.submit {
+                self.liminal_enter();
+            }
+            if url.taken {
+                return true;
+            }
         }
         let out = self.settings_name.event(settings::keys::NAME, event, frame, false);
         if out.submit {
@@ -2616,6 +2954,7 @@ impl App for Shell {
     fn view(&mut self, frame: &mut Frame) -> Node {
         self.gaps.reduced = frame.tweens.reduced;
         self.tick();
+        self.watch_call();
         self.more_frame(frame);
         let node = self.build(frame);
         self.wake(frame);
@@ -2661,6 +3000,11 @@ impl App for Shell {
                 {
                     // Escape in an empty chat field closes the panel (`Chat.svelte`).
                     self.close_panel(controls::CHAT);
+                } else if self.panel == Some(Panel::Voice) {
+                    self.close_panel(voice::OPEN);
+                } else if self.panel == Some(Panel::Lyrics) {
+                    // Escape closes the lyrics panel from anywhere in it.
+                    self.close_panel(controls::LYRICS);
                 } else if self.row.open || self.menu_open {
                     self.row.close();
                     self.menu_open = false;
@@ -2746,21 +3090,52 @@ impl App for Shell {
             }
         }
         self.read_facts();
+        self.start_liminal();
     }
 
     fn changed(&mut self) -> bool {
         self.take_moved()
     }
 
+    fn warm_first(&mut self, frame: &mut Frame) -> Vec<Node> {
+        orca_interface::nightsky::preload(
+            (frame.size.0 * frame.scale).into(),
+            (frame.size.1 * frame.scale).into(),
+        );
+        let (elevation, _) = self.sun();
+        let mut ui = Ui { fonts: frame.fonts, theme: Theme::of(&sky_at(elevation)), frame };
+        let day = (*self.sky_day()).clone();
+        // Submit the expensive glass pipelines before a press can arrive. The opening
+        // stages still run while the maps for the stars and Milky Way decode.
+        let mut night = orca_interface::sundial::night_rehearsal(&mut ui, day.clone()).into_iter();
+        let mut frames = Vec::new();
+        frames.extend(night.by_ref().take(1));
+        frames.extend(orca_interface::sundial::rehearsal(&mut ui, day, elevation));
+        frames.extend(night);
+        frames
+    }
+
     fn warm(&mut self, frame: &mut Frame) -> Vec<Node> {
         let fonts = frame.fonts;
         let (elevation, _) = self.sun();
         let mut ui = Ui { fonts, theme: Theme::of(&sky_at(elevation)), frame };
+        let day = (*self.sky_day()).clone();
         let mut screens = Vec::new();
         let was = self.settings_pane;
         for pane in Pane::ALL {
             self.settings_pane = pane;
             screens.push(self.settings_node(&mut ui));
+            if pane == Pane::Profile {
+                // The live crossing blurs the middle inside a separate opacity layer.
+                // A blur on the entire screen misses those pipelines.
+                let home = std::mem::take(&mut self.gaps.home);
+                let leaving = self.home_node(&mut ui);
+                self.gaps.home = home;
+                let mut root =
+                    window(painted(&sky_at(elevation), None), self.settings_node(&mut ui), None);
+                router::cross_screens(&mut root, 0.1, vec![(leaving, 0.7)]);
+                screens.push(root);
+            }
         }
         self.settings_pane = was;
         // The Pod, as it first shows: a playing one, with each panel that stands beside the
@@ -2801,7 +3176,6 @@ impl App for Shell {
         // The sun dial's panel, which the browser rehearses in a second dial nobody sees
         // (`Sundial.svelte`, "The rehearsal"): both grounds, open half way and wide, with and
         // without a cover, a pointer on it and the sun moved, the sun at four hours.
-        let day = (*self.sky_day()).clone();
         let ground = ui.theme;
         for elevation in [elevation, -30.0] {
             ui.theme = Theme::of(&sky_at(elevation));
@@ -2841,6 +3215,10 @@ impl App for Shell {
             screens.push(invite::invite(&mut ui, &view, None));
             screens.push(standby::standby(&mut ui, Some(&view), true, None));
         }
+        // Revisit the large sky textures after the screen layers have competed
+        // for Skia's cache. Keep the normal budget and allow later eviction.
+        screens.extend(orca_interface::sundial::night_dismissal(&mut ui, day.clone()));
+        screens.push(orca_interface::sundial::night_frame(&mut ui, day, -22.0));
         screens
     }
 
@@ -2927,7 +3305,191 @@ pub fn date_text_utc(ms: u64) -> String {
 }
 
 #[cfg(test)]
+#[path = "dial_gpu_tests.rs"]
+mod dial_gpu_tests;
+
+#[cfg(test)]
+#[path = "privacy_tests.rs"]
+mod privacy_tests;
+
+#[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn discord_status_refreshes_in_idle_privacy_settings_only() {
+        use super::*;
+        use orca_ui::{anim::Tweens, text::Fonts};
+        let mut shell = crate::more::tests::shell();
+        shell.screen = Screen::Settings;
+        shell.settings_pane = Pane::Privacy;
+        shell.store.set_flag(store::DISCORD, true);
+        shell.discord = Some(orca_app::discord::DiscordState {
+            available: true,
+            shown: false,
+            retrying: true,
+            connection_failed: true,
+        });
+        shell.next_discord = Instant::now() + Duration::from_millis(200);
+        let fonts = Fonts::new().expect("fonts");
+        let refreshes = |shell: &Shell| {
+            let mut tweens = Tweens::default();
+            let mut commands = Vec::new();
+            let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+            shell.wake(&mut frame);
+            commands
+                .iter()
+                .any(|cmd| matches!(cmd, Command::WakeAt(at) if *at == shell.next_discord))
+        };
+        assert!(refreshes(&shell));
+        shell.screen = Screen::Home;
+        assert!(!refreshes(&shell));
+        shell.pod_settings = true;
+        assert!(refreshes(&shell));
+        shell.store.set_flag(store::DISCORD, false);
+        assert!(!refreshes(&shell));
+    }
+
+    #[tokio::test]
+    async fn spotify_queue_is_opt_in_from_player_settings() {
+        let mut shell = crate::more::tests::shell();
+        shell.settings_pane = super::Pane::Player;
+        assert!(!shell.player_pane().spotify_queue);
+        shell.settings_keys(super::panes::keys::SPOTIFY_QUEUE);
+        assert!(shell.player_pane().spotify_queue);
+        shell.settings_keys(super::panes::keys::SPOTIFY_QUEUE);
+        assert!(!shell.player_pane().spotify_queue);
+    }
+
+    #[tokio::test]
+    async fn departing_pages_leave_the_glide_alone_and_pod_actions_leave_inert() {
+        use super::*;
+        use orca_ui::{anim::Tweens, text::Fonts};
+        let mut shell = crate::more::tests::shell();
+        let fonts = Fonts::new().expect("fonts");
+        let mut tweens = Tweens::default();
+        let mut commands = Vec::new();
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        let mut ui = Ui { frame: &mut frame, fonts: &fonts, theme: Theme::of(&sky_at(30.0)) };
+        let start = Instant::now();
+        let mut visit = |ms, pane| {
+            ui.frame.tweens.frame(start + Duration::from_millis(ms));
+            shell.settings_pane = pane;
+            let mut root = shell.settings_node(&mut ui);
+            shell.cross_pages(&mut ui, &mut root);
+            ui.frame.tweens.get(settings::keys::GLIDE).expect("highlight")
+        };
+        assert_eq!(visit(0, Pane::Profile), 0.0);
+        visit(10, Pane::Player);
+        let midway = visit(60, Pane::Player);
+        assert!(midway > 0.0 && midway < 38.0);
+        assert!(visit(100, Pane::Player) > midway);
+        assert_eq!(visit(250, Pane::Player), 38.0);
+
+        let view = PodView { role: "host".into(), ..Default::default() };
+        let mut bar = |ms, shown: bool| {
+            ui.frame.tweens.frame(start + Duration::from_millis(ms));
+            shell.pod_bar.draw(&mut ui, shown.then_some(&view), Face::Invite, false)
+        };
+        assert!(bar(300, false).is_none());
+        assert_eq!(bar(310, true).expect("Pod actions").item.look.opacity, 0.0);
+        let arriving = bar(410, true).expect("Pod actions");
+        assert!(!arriving.item.inert && arriving.item.look.opacity > 0.0);
+        assert_eq!(bar(560, true).expect("Pod actions").item.look.opacity, 1.0);
+        bar(570, false);
+        let leaving = bar(640, false).expect("Pod actions");
+        assert!(leaving.item.inert && leaving.item.look.opacity < 1.0);
+        assert_eq!(leaving.children.len(), 2);
+        assert!(bar(720, false).is_none());
+    }
+
+    #[tokio::test]
+    async fn sharing_location_eases_from_the_sky_already_on_screen() {
+        use super::*;
+        use orca_ui::{anim::Tweens, text::Fonts};
+        let mut shell = crate::more::tests::shell();
+        shell.intro.at = 2;
+        let fonts = Fonts::new().expect("fonts");
+        let mut tweens = Tweens::default();
+        let mut commands = Vec::new();
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        let start = Instant::now();
+        let mut draw = |shell: &mut Shell, ms| {
+            frame.tweens.frame(start + Duration::from_millis(ms));
+            shell.build(&mut frame);
+            frame.tweens.get(key("sky.horizon"))
+        };
+        assert_eq!(draw(&mut shell, 0), None);
+        shell.intro_placed(Err("off".into()));
+        assert_eq!(draw(&mut shell, 10), None);
+        shell.store.set(store::SKY_HELD, "720".to_owned());
+        shell.intro_placed(Ok([0.0, 0.0]));
+        assert!(shell.store.sky_held().is_none());
+        let duration = u64::from(orca_interface::motion::duration::SKY);
+        assert_eq!(draw(&mut shell, 20), Some(0.0));
+        assert_eq!(draw(&mut shell, 20 + duration / 2), Some(0.5));
+        assert_eq!(draw(&mut shell, 20 + duration), Some(1.0));
+    }
+
+    #[test]
+    fn location_fades_the_colours_and_takes_the_short_way_around_north() {
+        use super::*;
+        let mut clock = orca_ui::anim::Tweens::default();
+        let mut horizon = Horizon::default();
+        let start = Instant::now();
+        clock.frame(start);
+        let initial = horizon.draw(&mut clock, SUNRISE_ELEVATION, None, false);
+        let target = sky_at(3.0);
+        assert_eq!(target.ink, initial.sky.ink);
+        assert_eq!(horizon.draw(&mut clock, 3.0, Some(12.0), false), initial);
+        let half = Duration::from_millis(u64::from(orca_interface::motion::duration::SKY) / 2);
+        clock.frame(start + half);
+        let mid = horizon.draw(&mut clock, 3.0, Some(12.0), false);
+        assert_eq!(mid.sky, orca_interface::sky::mix_sky(&initial.sky, &target, 0.5));
+        assert_eq!(mid.bearing, 340.0);
+        assert!(clock.moving());
+        assert_eq!(horizon.draw(&mut clock, SUNRISE_ELEVATION, None, false), mid);
+        clock.frame(start + half * 3);
+        assert_eq!(horizon.draw(&mut clock, SUNRISE_ELEVATION, None, false), initial);
+        assert!(!clock.moving());
+        horizon.draw(&mut clock, -30.0, Some(30.0), false);
+        clock.frame(start + half * 4);
+        assert_eq!(horizon.draw(&mut clock, -30.0, Some(30.0), false).sky.stars, 0.5);
+        assert_eq!(horizon.draw(&mut clock, -25.0, None, true).sky, sky_at(-25.0));
+        clock.reduced = true;
+        assert_eq!(horizon.draw(&mut clock, 3.0, Some(12.0), false).sky, target);
+    }
+
+    #[test]
+    fn horizon_turn_keeps_the_plate_and_sky_together_across_reversals() {
+        use super::{Duration, Horizon, Instant, sky_at};
+        let mut clock = orca_ui::anim::Tweens::default();
+        let mut turn = Horizon::default();
+        let start = Instant::now();
+        let day = sky_at(1.0);
+        let dark = sky_at(-1.0);
+        clock.frame(start);
+        let draw = |turn: &mut Horizon, clock: &mut orca_ui::anim::Tweens, elevation| {
+            let light = turn.draw(clock, elevation, None, true);
+            (light.sky, light.panel)
+        };
+        let initial = draw(&mut turn, &mut clock, 1.0);
+        assert_eq!(draw(&mut turn, &mut clock, -1.0), initial);
+        clock.frame(start + Duration::from_millis(55));
+        let early = draw(&mut turn, &mut clock, -1.0);
+        assert!(!early.0.pale());
+        assert!(early.1.r < initial.1.r);
+        clock.frame(start + Duration::from_millis(110));
+        let mid = draw(&mut turn, &mut clock, -1.0);
+        assert_eq!(mid.0, orca_interface::sky::mix_sky(&day, &dark, 0.5));
+        assert!(mid.1.r < early.1.r);
+        assert_eq!(draw(&mut turn, &mut clock, 1.0), mid);
+        clock.frame(start + Duration::from_millis(330));
+        assert_eq!(draw(&mut turn, &mut clock, 1.0), initial);
+        assert!(!clock.moving());
+        draw(&mut turn, &mut clock, -1.0);
+        clock.reduced = true;
+        assert_eq!(draw(&mut turn, &mut clock, -1.0).0, dark);
+    }
+
     use super::{date_text_utc as date_text, day_text_utc as day_text, iso_text};
 
     #[test]

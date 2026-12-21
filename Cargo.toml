@@ -4,7 +4,7 @@ resolver = "3"
 members = ["apps/desktop/src-tauri", "apps/native", "crates/*", "spikes/*"]
 
 [workspace.package]
-version = "2.6.0"
+version = "3.1.52"
 edition = "2024"
 # The newest dependency sets this floor: tauri 2.13 needs 1.92. Builds use the pinned toolchain.
 rust-version = "1.92"
@@ -17,11 +17,13 @@ publish = false
 # The logging facade: Orca's own crates write through it, and the shell keeps the file.
 log = "0.4.35"
 orca-app = { path = "crates/app" }
+orca-balance = { path = "crates/balance" }
 orca-catalog = { path = "crates/catalog" }
 orca-diag = { path = "crates/diag" }
 orca-engine = { path = "crates/engine" }
 orca-friends = { path = "crates/friends" }
 orca-install = { path = "crates/install" }
+orca-lyrics = { path = "crates/lyrics" }
 orca-players = { path = "crates/players" }
 orca-protocol = { path = "crates/protocol" }
 orca-queue = { path = "crates/queue" }

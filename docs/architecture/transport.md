@@ -20,15 +20,21 @@ in [spikes/link](../../spikes/link/README.md).
 ## Establishing a connection
 
 1. The host binds its Pod endpoint when the listener presses `Create a Pod`, before any
-   invitation exists, and waits up to 4 s until the endpoint has chosen a home relay. On a cold
+   invitation exists, and waits up to 8 s for a relay connection (`HOST_RELAY_WAIT`). On a cold
    start that took 3.1 s in the spike. Nothing is bound earlier: at the home screen the program
    holds no socket at all, and the endpoint is closed again when the Pod ends (measured,
    [docs/evidence/network](../evidence/network/README.md)). From the press to the code on the
    screen took 6.7 to 7.3 s in the end-to-end runs (step 2 in
    [docs/evidence/e2e](../evidence/e2e/README.md)), which includes the doorbell coming online.
-2. The guest binds its own endpoint with a fresh key.
-3. The guest dials the host's key. With an invitation link the relay is named in the ticket. With
-   only a key, the lookup service supplies it.
+2. Both ends check the configured public relays over HTTPS. Each side binds one iroh endpoint
+   per responding relay under its own fresh key. The host does this for the Pod and separately
+   for the code's doorbell. Only the first public iroh endpoint per key publishes a lookup
+   record. A pinned route dials its own relay without consulting public address resolvers.
+   Private relay lists and inconclusive checks keep iroh's usual single endpoint and discovery.
+3. The guest dials the host's key. A reachable relay named in a ticket gets first try. Otherwise
+   the guest starts with the first relay to answer its own check. It starts another attempt every
+   350 ms while waiting (`net::attempt`). Only the first authenticated connection carries the
+   proof. Host admission, invitation limits and seats are shared across all routes.
 4. The first packets travel through the relay. Both sides then try direct UDP paths (their local
    addresses, and the public addresses the relay observed) and move to the best one that works.
    In the spike this took 152 to 175 ms. If none works, the link stays on the relay.
@@ -75,9 +81,17 @@ When the link is lost:
 - When the grace period ends with no return, the host frees the seat and can invite again. The
   guest shows that the Pod is out of reach and offers to keep listening alone.
 
-If the host's machine changes network (Wi-Fi to cable, a new address), the endpoint is told about
-the change and re-registers with its relay. The guest's redial finds it through the relay named
-in the ticket.
+If the host changes networks, iroh reconnects the existing endpoints. When none of their relays
+is connected, the Pod and doorbell listeners recheck public relays that missed the initial HTTPS
+check. The guest rechecks on redial. Each endpoint group waits at least one idle timeout between
+checks. A recovered relay gets a socket with the same identity so the invitation and seat stay
+valid. It leaves established connections and the original lookup publisher alone.
+
+A guest remembers one selected direct socket address in memory for the current host key for
+up to 120 seconds. Redial races that path and live relays against new HTTPS checks. Relay-only
+connections never cache a direct address. After two keep-alive intervals without inbound packets
+on a disconnected relay, the guest can close the stalled link early if another relay is online.
+A selected direct path, returning traffic or a recovered relay cancels this early switch.
 
 ## What the public services see
 
@@ -86,19 +100,19 @@ in the ticket.
 | Relay | Both endpoint keys of a connection, both public IP addresses, packet sizes and timing | Any message content, who the people are, what is playing |
 | Lookup service | An endpoint key and the relay it uses; the IP address of whoever publishes or asks | Direct addresses (Orca publishes the relay only), any message content |
 
-Both are run by the iroh project and are free. The transport crate can be given a list of other
-relays in their place (`Relays::List` in `crates/transport/src/config.rs`). The app has no
-setting for that yet and always uses the public ones, and the lookup service cannot be replaced
-at all so far. A relay or a lookup server of the owner's would be the open-source `iroh-relay`
-and `iroh-dns-server`, and needs approval before it is deployed (issue #22).
+The defaults are run by the iroh project. An operator can add up to two independent relay regions
+at build time ([service and tests](../../services/relay/README.md)). They use the same encrypted
+transport with secure WebSockets on TCP 443 and optional QUIC address discovery on UDP 7842.
+Each peer must be able to reach a shared relay for the first connection. A relay deployment
+requires separate approval. The transport also accepts explicit lists for tests and diagnostics.
 
 ## Which servers Orca contacts
 
 Orca dials only the relays on its configured list and the configured lookup service. A relay
 address that arrives from outside, in a ticket or in a lookup answer, is used only when it is on
 that list. Otherwise it is dropped, and the transport crate tells its caller so. The app does not
-show that anywhere yet. Host and guest run the same build with the same list, so nothing is
-lost, and an invitation cannot point Orca at a server of the inviter's choosing.
+show that anywhere yet. Builds can have different regional lists. An invitation cannot add
+a relay to either list.
 
 The transport library would also send one thing in clear text, and Orca turns that off. To find
 out whether the login page of a hotel or a cafe sits in the way, the library asks a relay over

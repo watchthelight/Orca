@@ -9,6 +9,7 @@ export type Provider =
   | "youtube_music"
   | "qobuz"
   | "apple_music"
+  | "soundcloud"
   | "simulated"
   | "none"
   | "other";
@@ -57,7 +58,13 @@ export type RefuseReason =
   | "closed"
   | "expired"
   | "other";
-export type DialFailure = "unreachable" | "timeout" | "code_rejected" | "refused" | "local";
+export type DialFailure =
+  | "unreachable"
+  | "no_shared_relay"
+  | "timeout"
+  | "code_rejected"
+  | "refused"
+  | "local";
 export type RejectReason =
   | "not_allowed"
   | "gone"
@@ -438,6 +445,7 @@ export type Command =
   | { do: "remove"; item: string }
   | { do: "clear" }
   | { do: "shuffle" }
+  | { do: "balance" }
   | { do: "repeat"; mode: RepeatMode }
   | { do: "play" }
   | { do: "pause" }

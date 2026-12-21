@@ -20,7 +20,6 @@ use orca_ui::anim::{Key, Tweens, key};
 
 use crate::covers::key_of;
 use crate::shell::Shell;
-use crate::store;
 
 /// How long the cover of the track before may stay while the next one is fetched
 /// (`Artwork.svelte`, `LINGER_MS`).
@@ -171,6 +170,17 @@ impl<C, E> ArtFade<C, E> {
     }
 }
 
+/// The dial changes how much of the whole backdrop shows. Keep its
+/// clock independent of the animation between two tracks.
+pub(crate) fn cover_light(tweens: &mut Tweens, available: bool, enabled: bool) -> f32 {
+    const LIGHT: Key = key("art.cover-light");
+    if !available {
+        tweens.set(LIGHT, 0.0);
+        return 0.0;
+    }
+    tweens.presence(LIGHT, enabled, ways::COVER_LIGHT, ways::COVER_LIGHT)
+}
+
 /// The two layers as the shell holds them.
 pub type Fades = ArtFade<Cover, Prepared>;
 
@@ -226,10 +236,8 @@ impl Shell {
             self.art.environment.clear();
             return None;
         };
-        if !self.store.flag(store::COVER_LIGHT, true) {
-            self.art.environment.clear();
-            return None;
-        }
+        // The dial controls the composite opacity. Keep the prepared cover
+        // here so reversing the fade never restarts the track crossfade.
         let key = key_of(&item, player);
         let ready = key.as_deref().and_then(|key| self.covers.backdrop(key));
         let missing = key.as_deref().is_none_or(|key| self.covers.missing(key));
@@ -252,6 +260,57 @@ mod tests {
 
     fn want<'a>(id: &'a str, ready: Option<&'a u32>, since: Instant) -> Option<Want<'a, u32>> {
         Some(Want { id, ready, missing: false, since })
+    }
+
+    #[test]
+    fn cover_light_reverses_from_the_visible_mix_and_respects_reduced_motion() {
+        let start = Instant::now();
+        let mut clock = tweens(start);
+        assert_eq!(cover_light(&mut clock, true, true), 1.0);
+        assert_eq!(cover_light(&mut clock, true, false), 1.0);
+        clock.frame(start + Duration::from_millis(400));
+        let halfway = cover_light(&mut clock, true, false);
+        assert!((halfway - 0.5).abs() < 0.01);
+        assert_eq!(cover_light(&mut clock, true, true), halfway);
+        clock.frame(start + Duration::from_millis(600));
+        assert!(cover_light(&mut clock, true, true) > halfway);
+        clock.reduced = true;
+        clock.frame(start + Duration::from_millis(650));
+        assert_eq!(cover_light(&mut clock, true, false), 0.0);
+        assert_eq!(cover_light(&mut clock, true, true), 1.0);
+        assert!(!clock.moving());
+        clock.reduced = false;
+        assert_eq!(cover_light(&mut clock, false, true), 0.0);
+        assert!(!clock.moving());
+        assert_eq!(cover_light(&mut clock, true, true), 0.0);
+        assert!(clock.moving());
+    }
+
+    #[test]
+    fn cover_light_moves_foreground_and_panel_continuously_by_day_and_night() {
+        use orca_interface::{screens::pod::luminous, sky::sky_at, theme::Theme};
+        for elevation in [-22.0, 3.0, 45.0] {
+            let sky = Theme::of(&sky_at(elevation));
+            let cover = luminous(&sky);
+            let mut previous = sky;
+            for step in 1..=100 {
+                let next = sky.toward_cover(cover, step as f32 / 100.0);
+                for (a, b) in [
+                    (previous.fg, next.fg),
+                    (previous.panel, next.panel),
+                    (previous.solid, next.solid),
+                    (previous.wash, next.wash),
+                ] {
+                    for delta in [a.r - b.r, a.g - b.g, a.b - b.b, a.a - b.a] {
+                        assert!(delta.abs() < 0.06, "colour step at {step} under {elevation}");
+                    }
+                }
+                previous = next;
+            }
+            assert_eq!(previous.panel, cover.panel);
+            assert_eq!(previous.fg, cover.fg);
+            assert_eq!(sky.toward_cover(cover, 0.0).fg, sky.fg);
+        }
     }
 
     #[test]

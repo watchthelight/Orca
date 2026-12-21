@@ -55,7 +55,7 @@ use crate::{
 
 /// How long the host's endpoint is given to become reachable from outside before the first
 /// invitation is made. An invitation made earlier works inside the local network only.
-const REACHABLE: Duration = Duration::from_secs(4);
+const REACHABLE: Duration = orca_transport::HOST_RELAY_WAIT;
 /// How long a Pod is given to say goodbye when the page closes it.
 const GOODBYE: Duration = Duration::from_secs(4);
 /// The most search results that are handed to the page.
@@ -212,7 +212,7 @@ struct Running {
     resolver: Arc<Resolver>,
     search: Option<Arc<dyn Catalog>>,
     others: Vec<Arc<dyn Catalog>>,
-    pumps: [JoinHandle<()>; 3],
+    pumps: Vec<JoinHandle<()>>,
     /// For the usage counts, when they are on: when the Pod began and the drift readings.
     started: std::time::Instant,
     drift: Arc<std::sync::Mutex<Vec<f64>>>,
@@ -263,6 +263,7 @@ impl Drop for Running {
 /// The Pod of this window, if it is in one.
 #[derive(Debug, Default)]
 pub struct Pods {
+    pub(crate) spotify_queue: watch::Sender<bool>,
     slot: Mutex<Option<Running>>,
     /// A Pod is running. Read by the window's close handler, which cannot wait for the lock.
     live: Arc<AtomicBool>,
@@ -315,9 +316,15 @@ impl Pods {
         let folder = cache_folder(app);
         let player = media_player(player, folder.clone()).await?;
         let provider = player.provider();
-        Profile { name: name.clone(), avatar, provider, caps: Vec::new(), orca_id: None }
-            .validate()
-            .map_err(|_| StartFailure::Name)?;
+        Profile {
+            name: app.profile_name(&name),
+            avatar,
+            provider,
+            caps: Vec::new(),
+            orca_id: None,
+        }
+        .validate()
+        .map_err(|_| StartFailure::Name)?;
         let shelf = Shelf::of(provider, folder.as_deref(), app.sign_ins());
         let tuning = Tuning::default();
         let guess = start_delay_guess(provider).or_else(|| sim_delay(&player));
@@ -360,7 +367,7 @@ impl Pods {
                 let listener = PodListener::bind(&config).await.map_err(network)?;
                 listener.ready(REACHABLE).await;
                 Pod::host(HostSetup {
-                    name,
+                    name: app.profile_name(&name),
                     avatar,
                     player,
                     resolver: Arc::clone(&shelf.resolver),
@@ -372,7 +379,7 @@ impl Pods {
                     picture: crate::avatar::saved_avatar(app),
                     seed: seed(),
                     code_lifetime: CODE_LIFETIME,
-                    confirm_everyone: false,
+                    confirm_everyone: true,
                     permissions: Permissions::default(),
                     orca_id: orca_id.clone(),
                     app: build,
@@ -384,7 +391,7 @@ impl Pods {
                 let endpoint = GuestEndpoint::bind(&config).await.map_err(network)?;
                 Pod::join(
                     GuestSetup {
-                        name,
+                        name: app.profile_name(&name),
                         avatar,
                         app: build,
                         player,
@@ -416,11 +423,20 @@ impl Pods {
         let number = bus.tray_begin();
         let drift = Arc::new(std::sync::Mutex::new(Vec::new()));
         let counting = orca_diag::usage::enabled().then(|| Arc::clone(&drift));
-        let pumps = [
+        let mut pumps = vec![
             tokio::spawn(pump_view(bus.clone(), pod.view(), Arc::clone(&self.live))),
             tokio::spawn(pump_telemetry(bus.clone(), pod.telemetry(), counting)),
             tokio::spawn(pump_tray(bus.clone(), number, pod.view(), pod.telemetry())),
         ];
+        if provider == ProviderKind::Spotify
+            && let Some(catalog) = shelf.search.as_ref().filter(|c| c.provider() == provider)
+        {
+            pumps.push(tokio::spawn(crate::spotify_queue::run(
+                pod.clone(),
+                catalog.clone(),
+                self.spotify_queue.subscribe(),
+            )));
+        }
         *slot = Some(Running {
             pod,
             provider,
@@ -558,6 +574,7 @@ impl Shelf {
             ProviderKind::YoutubeMusic,
             ProviderKind::Qobuz,
             ProviderKind::AppleMusic,
+            ProviderKind::SoundCloud,
         ] {
             let mut links: Vec<Arc<dyn Catalog>> = Vec::new();
             if let Some(page) = PageCatalog::new(kind, ask_player(kind)) {
@@ -570,7 +587,7 @@ impl Shelf {
             } else if kind == ProviderKind::Spotify {
                 links.extend(SpotifyCatalog::from_env().map(|c| Arc::new(c) as Arc<dyn Catalog>));
             }
-            // YouTube Music, Qobuz and Apple Music have no web API Orca uses: their catalog is
+            // YouTube Music, Qobuz, Apple Music and SoundCloud have no web API Orca uses: their catalog is
             // their page alone.
             if let Some(chain) = Chain::new(links) {
                 reachable.push(Arc::new(chain));
@@ -596,6 +613,9 @@ impl Shelf {
             (Some(folder), ProviderKind::Qobuz) => {
                 resolver.with_cache_file(folder.join(MATCHES_QOBUZ))
             }
+            (Some(folder), ProviderKind::SoundCloud) => {
+                resolver.with_cache_file(folder.join(MATCHES_SOUNDCLOUD))
+            }
             (Some(folder), ProviderKind::AppleMusic) => {
                 resolver.with_cache_file(folder.join(MATCHES_APPLE_MUSIC))
             }
@@ -613,14 +633,20 @@ const MATCHES_TIDAL: &str = "matches-tidal.json";
 const MATCHES_YOUTUBE_MUSIC: &str = "matches-youtube-music.json";
 const MATCHES_QOBUZ: &str = "matches-qobuz.json";
 const MATCHES_APPLE_MUSIC: &str = "matches-apple-music.json";
+const MATCHES_SOUNDCLOUD: &str = "matches-soundcloud.json";
 
 /// Removes the match files in `folder` and says how many there were. A file that is not there
 /// is not a failure.
 pub fn forget_matches(folder: &Path) -> std::io::Result<u32> {
     let mut removed = 0;
-    for name in
-        [MATCHES_SPOTIFY, MATCHES_TIDAL, MATCHES_YOUTUBE_MUSIC, MATCHES_QOBUZ, MATCHES_APPLE_MUSIC]
-    {
+    for name in [
+        MATCHES_SPOTIFY,
+        MATCHES_TIDAL,
+        MATCHES_YOUTUBE_MUSIC,
+        MATCHES_QOBUZ,
+        MATCHES_APPLE_MUSIC,
+        MATCHES_SOUNDCLOUD,
+    ] {
         match std::fs::remove_file(folder.join(name)) {
             Ok(()) => removed += 1,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -664,6 +690,8 @@ async fn media_player(
         }
         // The same for Apple Music's web player, in its own window and profile.
         Player::AppleMusic => return Ok(Arc::new(WebPlayer::start(ProviderKind::AppleMusic))),
+        // And SoundCloud's, the same way.
+        Player::SoundCloud => return Ok(Arc::new(WebPlayer::start(ProviderKind::SoundCloud))),
         // Watched and driven through its page; muted through the mixer, like the two above.
         Player::Qobuz => return Ok(Arc::new(QobuzPlayer::start(notes))),
     };
@@ -968,6 +996,39 @@ mod tests {
         assert_eq!(forget_matches(&folder).expect("nothing left is no failure"), 0);
 
         std::fs::remove_file(&other).expect("the other file goes");
+        std::fs::remove_dir(&folder).expect("the folder goes");
+    }
+
+    /// The listener stays signed in to SoundCloud (decision 0026): the browser profile of its
+    /// window is a folder beside Orca's data that "Clear matches" never touches, and that is the
+    /// same folder on every start, restart and update.
+    #[test]
+    fn clearing_matches_leaves_the_kept_browser_profiles_alone() {
+        let folder = std::env::temp_dir().join(format!("orca-profiles-{}", std::process::id()));
+        let profile = folder.join("soundcloud");
+        std::fs::create_dir_all(&profile).expect("a profile folder");
+        let cookies = profile.join("Cookies");
+        std::fs::write(&cookies, "kept").expect("a file of the profile");
+        std::fs::write(folder.join(super::MATCHES_SOUNDCLOUD), "{}").expect("a match file");
+
+        assert_eq!(forget_matches(&folder).expect("the match file goes"), 1);
+        assert_eq!(std::fs::read_to_string(&cookies).expect("still there"), "kept");
+
+        // Its place is a fixed one: not in the temporary folder, and the same on each call, which
+        // is what a restart of Orca or of the player asks for again.
+        let first = orca_players::attach::web_profile(orca_protocol::ProviderKind::SoundCloud);
+        let again = orca_players::attach::web_profile(orca_protocol::ProviderKind::SoundCloud);
+        assert_eq!(first, again);
+        if let Some(path) = first {
+            assert!(
+                path.ends_with("org.watchthelight.orca/soundcloud")
+                    || path.ends_with("org.watchthelight.orca\\soundcloud")
+            );
+            assert!(!path.starts_with(std::env::temp_dir()));
+        }
+
+        std::fs::remove_file(&cookies).expect("the file goes");
+        std::fs::remove_dir(&profile).expect("the profile folder goes");
         std::fs::remove_dir(&folder).expect("the folder goes");
     }
 }

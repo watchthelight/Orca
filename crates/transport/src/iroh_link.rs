@@ -7,6 +7,7 @@
 //! first. The path watcher keeps the path report current.
 
 use std::{
+    net::SocketAddr,
     sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
@@ -29,6 +30,7 @@ use tokio::{
 use crate::{
     MAX_DATAGRAM,
     error::{Closed, LinkError},
+    net::Routes,
     path::{PathKind, PathReport, classify_ip},
 };
 
@@ -68,6 +70,26 @@ const PATH_POLL: Duration = Duration::from_secs(1);
 
 type Received = Result<Vec<u8>, LinkError>;
 
+/// One recently selected, authenticated UDP path. Never stored on disk or
+/// transferred to a new host. A stale UDP mapping must not delay relay use.
+#[derive(Clone, Default)]
+pub(crate) struct LastDirect(Arc<Mutex<Option<DirectPath>>>);
+
+struct DirectPath {
+    peer: [u8; 32],
+    addr: SocketAddr,
+    at: tokio::time::Instant,
+}
+
+impl LastDirect {
+    pub(crate) fn recent(&self, peer: [u8; 32]) -> Option<SocketAddr> {
+        lock(&self.0)
+            .as_ref()
+            .filter(|p| p.peer == peer && p.at.elapsed() < Duration::from_secs(120))
+            .map(|p| p.addr)
+    }
+}
+
 pub(crate) struct IrohLink {
     conn: Connection,
     remote: [u8; 32],
@@ -89,6 +111,7 @@ impl IrohLink {
         send: SendStream,
         recv: RecvStream,
         mut reader: FrameReader,
+        guest: Option<(Option<LastDirect>, Routes)>,
     ) -> Arc<Self> {
         reader.set_limit(role.recv_limit());
         let (out_tx, out_rx) = mpsc::channel(QUEUE_FRAMES);
@@ -98,7 +121,7 @@ impl IrohLink {
 
         tokio::spawn(write_loop(send, out_rx, close_rx, conn.clone()));
         tokio::spawn(read_loop(recv, reader, in_tx, conn.clone()));
-        tokio::spawn(watch_paths(conn.clone(), path_tx.clone()));
+        tokio::spawn(watch_paths(conn.clone(), path_tx.clone(), guest));
 
         Arc::new(Self {
             conn,
@@ -343,10 +366,55 @@ async fn read_loop(
     }
 }
 
-async fn watch_paths(conn: Connection, report_tx: watch::Sender<PathReport>) {
+/// A backup is useful only when the current relay stays disconnected
+/// and no packets arrive for two keep-alive intervals.
+fn stalled(outage: &mut Option<(tokio::time::Instant, u64)>, received: Option<u64>) -> bool {
+    let Some(count) = received else {
+        *outage = None;
+        return false;
+    };
+    let now = tokio::time::Instant::now();
+    if let Some((since, previous)) = *outage
+        && previous == count
+    {
+        return now.duration_since(since) >= crate::KEEP_ALIVE * 2;
+    }
+    *outage = Some((now, count));
+    false
+}
+
+async fn watch_paths(
+    conn: Connection,
+    report_tx: watch::Sender<PathReport>,
+    guest: Option<(Option<LastDirect>, Routes)>,
+) {
     let mut events = conn.path_events();
     let mut events_open = true;
+    let mut outage = None;
     loop {
+        if let Some((direct, routes)) = &guest {
+            let paths = conn.paths();
+            let selected = paths.iter().find(|p| p.is_selected());
+            let interrupted = match selected.as_ref().map(|p| p.remote_addr()) {
+                Some(TransportAddr::Ip(addr)) => {
+                    if let Some(cache) = direct {
+                        *lock(&cache.0) = Some(DirectPath {
+                            peer: *conn.remote_id().as_bytes(),
+                            addr: *addr,
+                            at: tokio::time::Instant::now(),
+                        });
+                    }
+                    false
+                }
+                Some(TransportAddr::Relay(url)) => routes.has_backup_for(url),
+                _ => false,
+            };
+            if stalled(&mut outage, interrupted.then(|| conn.stats().udp_rx.datagrams)) {
+                conn.close(close::NORMAL.into(), b"");
+                report_tx.send_replace(PathReport::unavailable());
+                return;
+            }
+        }
         let wait = sleep(PATH_POLL);
         tokio::select! {
             _ = conn.closed() => {
@@ -379,6 +447,32 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 mod tests {
     use super::*;
     use orca_protocol::{GuestMessage, frame};
+
+    #[tokio::test(start_paused = true)]
+    async fn received_packets_and_recovery_restart_the_outage_timer() {
+        let mut outage = None;
+        assert!(!stalled(&mut outage, Some(10)));
+        tokio::time::advance(crate::KEEP_ALIVE * 2).await;
+        assert!(!stalled(&mut outage, Some(11)));
+        tokio::time::advance(crate::KEEP_ALIVE).await;
+        assert!(!stalled(&mut outage, Some(11)));
+        assert!(!stalled(&mut outage, None));
+        tokio::time::advance(crate::KEEP_ALIVE * 2).await;
+        assert!(!stalled(&mut outage, Some(11)));
+        tokio::time::advance(crate::KEEP_ALIVE * 2).await;
+        assert!(stalled(&mut outage, Some(11)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn direct_hint_is_private_to_the_host_and_expires() {
+        let cache = LastDirect::default();
+        let addr = "127.0.0.1:4321".parse().expect("test socket");
+        *lock(&cache.0) = Some(DirectPath { peer: [1; 32], addr, at: tokio::time::Instant::now() });
+        assert_eq!(cache.recent([1; 32]), Some(addr));
+        assert_eq!(cache.recent([2; 32]), None);
+        tokio::time::advance(Duration::from_secs(120)).await;
+        assert_eq!(cache.recent([1; 32]), None);
+    }
 
     #[test]
     fn whole_frames_pass_and_broken_ones_do_not() {

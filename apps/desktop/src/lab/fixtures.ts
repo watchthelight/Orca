@@ -10,11 +10,12 @@ export const connected: PlayerStatus[] = [
   { player: "youtube_music", presence: "not_running" },
   { player: "qobuz", presence: "not_running" },
   { player: "apple_music", presence: "not_running" },
+  { player: "soundcloud", presence: "not_running" },
 ];
 
 export const build: BuildFacts = {
   name: "Orca",
-  version: "2.6.0",
+  version: "3.1.52",
   debug_build: true,
   protocol: "orca/pod/1",
   protocol_minor: 0,

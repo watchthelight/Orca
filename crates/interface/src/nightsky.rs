@@ -13,8 +13,10 @@
 //!   data folder, are its children. The page's tile paging is not needed: a finer level is
 //!   put together once and held whole.
 //! - A star is a point whose light is a Gaussian integrated over each pixel, sized in device
-//!   pixels. Each is a small square drawn with the second effect, added to what is there
-//!   (`BlendMode::Plus`, GL's `ONE, ONE`).
+//!   pixels. Each is a small square, added to what is there (`BlendMode::Plus`, GL's
+//!   `ONE, ONE`). On the card all of them are one mesh and one draw, as 2.5.6 draws them in one
+//!   WebGL call; without the card (the processor draws no meshes) each is a rectangle with the
+//!   second effect.
 //!
 //! Both are drawn into a layer of one sample at the window's device pixels and laid over the
 //! ground, as the browser lays the canvas. Where the maps cannot be read the seeded stars of
@@ -310,21 +312,51 @@ impl Maps {
     }
 }
 
-thread_local! {
-    static SHARED: RefCell<Option<(Option<PathBuf>, Rc<Maps>)>> = const { RefCell::new(None) };
+enum MapState {
+    Loading(std::thread::JoinHandle<Result<Maps, String>>),
+    Ready(Rc<Maps>),
 }
 
-/// The maps, built on the first call (per thread, as Skia's images are) and kept.
+thread_local! {
+    static SHARED: RefCell<Option<(Option<PathBuf>, MapState)>> = const { RefCell::new(None) };
+}
+
+/// Inflate the maps while the card rehearses the opening. Only raster images
+/// cross threads. Upload and all drawing stay on the window thread.
+pub fn preload(width: f64, height: f64) {
+    let dir = default_sky_dir();
+    SHARED.with_borrow_mut(|slot| {
+        if slot.as_ref().is_some_and(|(have, _)| *have == dir) {
+            return;
+        }
+        let folder = dir.clone();
+        let task = std::thread::Builder::new().name("orca-sky".into()).spawn(move || {
+            let maps = Maps::shipped(folder)?;
+            let _ = maps.finer_for(width, height);
+            Ok(maps)
+        });
+        if let Ok(task) = task {
+            *slot = Some((dir, MapState::Loading(task)));
+        }
+    });
+}
+
+/// Share the same maps across the first visible frame and all rehearsals.
 pub fn shared_maps(dir: Option<PathBuf>) -> Result<Rc<Maps>, String> {
-    SHARED.with(|shared| {
-        let mut shared = shared.borrow_mut();
-        if let Some((have, maps)) = shared.as_ref()
+    SHARED.with_borrow_mut(|slot| {
+        if let Some((have, MapState::Ready(maps))) = slot.as_ref()
             && *have == dir
         {
             return Ok(maps.clone());
         }
-        let maps = Rc::new(Maps::shipped(dir.clone())?);
-        *shared = Some((dir, maps.clone()));
+        let maps = match slot.take() {
+            Some((have, MapState::Loading(task))) if have == dir => {
+                task.join().map_err(|_| "sky preparation stopped")??
+            }
+            _ => Maps::shipped(dir.clone())?,
+        };
+        let maps = Rc::new(maps);
+        *slot = Some((dir, MapState::Ready(maps.clone())));
         Ok(maps)
     })
 }
@@ -434,10 +466,81 @@ half4 main(float2 fc) {
 struct Effects {
     glow: sk::RuntimeEffect,
     star: sk::RuntimeEffect,
+    /// The stars of one picture in one draw (see [`paint_star_mesh`]); `None` where the mesh
+    /// could not be made, and the stars are drawn one at a time.
+    mesh: Option<sk::MeshSpecification>,
+}
+
+/// One corner of a star's square in the mesh: where the corner stands in the square (-1 or 1
+/// each way), the star's place, its width and light, and its colour. Nine floats.
+const MESH_STRIDE: usize = 36;
+
+/// The mesh's vertex program: the square of a star, as `paint_stars` sizes it, and what each
+/// pixel of it needs of the star.
+const STAR_MESH_VS: &str = r#"
+Varyings main(const Attributes a) {
+  float half_ = (ceil(a.sf.x * 6.0) + 2.0) * 0.5;
+  Varyings v;
+  v.d = a.corner * half_;
+  v.position = a.at + v.d;
+  v.sf = a.sf;
+  v.colour = a.colour;
+  return v;
+}
+"#;
+
+/// The mesh's fragment program: `STAR_SKSL` with the offset from the star given by the corner
+/// the pixel lies between, which is the pixel's centre less the star's place.
+const STAR_MESH_FS: &str = r#"
+float erf1(float x) {
+  float s = sign(x); x = abs(x);
+  float t = 1.0 / (1.0 + 0.3275911 * x);
+  float y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-x * x);
+  return s * y;
+}
+float2 erf2(float2 x) { return float2(erf1(x.x), erf1(x.y)); }
+
+float2 main(const Varyings v, out half4 color) {
+  float s = v.sf.x * 1.41421356;
+  float2 cover = 0.5 * (erf2((v.d + 0.5) / s) - erf2((v.d - 0.5) / s));
+  float light = v.sf.y * cover.x * cover.y;
+  if (light < 0.0008) {
+    color = half4(0.0);
+  } else {
+    float3 rgb = v.colour * light;
+    color = half4(half3(rgb), half(max(rgb.r, max(rgb.g, rgb.b))));
+  }
+  return v.position;
+}
+"#;
+
+fn star_mesh_spec() -> Option<sk::MeshSpecification> {
+    use sk::mesh::{Attribute, Varying, attribute, varying};
+    let attributes = [
+        Attribute::new(attribute::Type::Float2, 0, "corner"),
+        Attribute::new(attribute::Type::Float2, 8, "at"),
+        Attribute::new(attribute::Type::Float2, 16, "sf"),
+        Attribute::new(attribute::Type::Float3, 24, "colour"),
+    ];
+    let varyings = [
+        Varying::new(varying::Type::Float2, "d"),
+        Varying::new(varying::Type::Float2, "sf"),
+        Varying::new(varying::Type::Float3, "colour"),
+    ];
+    sk::MeshSpecification::make(&attributes, MESH_STRIDE, &varyings, STAR_MESH_VS, STAR_MESH_FS)
+        .ok()
 }
 
 thread_local! {
     static EFFECTS: RefCell<Option<Result<Rc<Effects>, String>>> = const { RefCell::new(None) };
+}
+
+/// Prepare the maps and effects on the drawing thread during window warmup.
+pub fn prepare(width: f64, height: f64) {
+    if let Ok(maps) = shared_maps(default_sky_dir()) {
+        let _ = maps.finer_for(width, height);
+        let _ = effects();
+    }
 }
 
 fn effects() -> Result<Rc<Effects>, String> {
@@ -448,7 +551,7 @@ fn effects() -> Result<Rc<Effects>, String> {
                 .map_err(|e| format!("night sky glow: {e}"))?;
             let star = sk::RuntimeEffect::make_for_shader(STAR_SKSL, None)
                 .map_err(|e| format!("night sky star: {e}"))?;
-            Ok(Rc::new(Effects { glow, star }))
+            Ok(Rc::new(Effects { glow, star, mesh: star_mesh_spec() }))
         })
         .clone()
     })
@@ -678,22 +781,30 @@ fn erf(x: f64) -> f64 {
     s * y
 }
 
-#[allow(clippy::too_many_arguments)]
-fn paint_stars(
-    layer: &sk::Canvas,
-    effects: &Effects,
+/// One star as it is drawn: its place in device pixels, the width of its light, how much light
+/// it gives and its colour.
+#[derive(Clone, Copy, Debug)]
+struct Drawn {
+    at: (f32, f32),
+    sigma: f32,
+    flux: f32,
+    colour: [f32; 3],
+    /// Half the side of the square it is drawn on.
+    half: f32,
+}
+
+/// The stars that show: what the vertex shader of 2.5.6 does with each (a star under the
+/// horizon is not drawn), and the fragment shader's reach.
+fn visible_stars(
     maps: &Maps,
     horizon: &Matrix,
     stars: f64,
     (w, h): (f64, f64),
     scale: f64,
     dpr: f64,
-) {
+) -> Vec<Drawn> {
     let m = horizon;
-    let mut builder = sk::runtime_effect::RuntimeShaderBuilder::new(effects.star.clone());
-    let mut paint = sk::Paint::default();
-    paint.set_blend_mode(sk::BlendMode::Plus);
-    paint.set_anti_alias(false);
+    let mut out = Vec::with_capacity(2_400);
     for star in &maps.stars {
         let (x, y, z) = (f64::from(star.dir[0]), f64::from(star.dir[1]), f64::from(star.dir[2]));
         let hx = m[0] * x + m[1] * y + m[2] * z;
@@ -724,17 +835,129 @@ fn paint_stars(
         if px + half < 0.0 || px - half > w || py + half < 0.0 || py - half > h {
             continue;
         }
-        let _ = builder.set_uniform_float("uAt", &[px as f32, py as f32]);
-        let _ = builder.set_uniform_float("uSigma", &[sigma as f32]);
-        let _ = builder.set_uniform_float("uFlux", &[flux as f32]);
+        out.push(Drawn {
+            at: (px as f32, py as f32),
+            sigma: sigma as f32,
+            flux: flux as f32,
+            colour: star.colour,
+            half: half as f32,
+        });
+    }
+    out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn paint_stars(
+    layer: &sk::Canvas,
+    effects: &Effects,
+    maps: &Maps,
+    horizon: &Matrix,
+    stars: f64,
+    size: (f64, f64),
+    scale: f64,
+    dpr: f64,
+) {
+    let drawn = visible_stars(maps, horizon, stars, size, scale, dpr);
+    if drawn.is_empty() {
+        return;
+    }
+    // On the card all the stars go in one draw, as the one WebGL call of 2.5.6; the processor
+    // ignores meshes, and a mesh that cannot be made leaves the stars to be drawn one by one.
+    if layer.direct_context().is_some()
+        && let Some(spec) = &effects.mesh
+        && paint_star_mesh(layer, spec, &drawn)
+    {
+        return;
+    }
+    paint_star_squares(layer, effects, &drawn);
+}
+
+/// The most stars one mesh holds: its indices are 16 bits, four corners a star.
+const MESH_STARS: usize = 16_000;
+
+/// Every star in one draw: a square of four corners each, indexed, with the star's place, width,
+/// light and colour in each corner and `STAR_MESH_FS` as `STAR_SKSL` is, added to what is
+/// there. False where the mesh could not be made or drawn.
+fn paint_star_mesh(layer: &sk::Canvas, spec: &sk::MeshSpecification, drawn: &[Drawn]) -> bool {
+    use sk::mesh::{Mesh, Mode, meshes};
+    const CORNERS: [(f32, f32); 4] = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)];
+    const INDICES: [u16; 6] = [0, 1, 2, 1, 3, 2];
+    let mut paint = sk::Paint::new(sk::Color4f::new(1.0, 1.0, 1.0, 1.0), None);
+    paint.set_blend_mode(sk::BlendMode::Plus);
+    paint.set_anti_alias(false);
+    // The mesh's colour is kept as it is: the blend of it with the paint's colour is "dst".
+    let keep = sk::Blender::mode(sk::BlendMode::Dst);
+    for chunk in drawn.chunks(MESH_STARS) {
+        let mut vertices: Vec<u8> = Vec::with_capacity(chunk.len() * 4 * MESH_STRIDE);
+        let mut indices: Vec<u8> = Vec::with_capacity(chunk.len() * 12);
+        let mut bounds = sk::Rect::new(f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        for (n, star) in chunk.iter().enumerate() {
+            for (cx, cy) in CORNERS {
+                for value in [
+                    cx,
+                    cy,
+                    star.at.0,
+                    star.at.1,
+                    star.sigma,
+                    star.flux,
+                    star.colour[0],
+                    star.colour[1],
+                    star.colour[2],
+                ] {
+                    vertices.extend_from_slice(&value.to_ne_bytes());
+                }
+            }
+            for i in INDICES {
+                indices.extend_from_slice(&(n as u16 * 4 + i).to_ne_bytes());
+            }
+            bounds.left = bounds.left.min(star.at.0 - star.half);
+            bounds.top = bounds.top.min(star.at.1 - star.half);
+            bounds.right = bounds.right.max(star.at.0 + star.half);
+            bounds.bottom = bounds.bottom.max(star.at.1 + star.half);
+        }
+        let (Some(vertex_buffer), Some(index_buffer)) =
+            (meshes::make_vertex_buffer(&vertices), meshes::make_index_buffer(&indices))
+        else {
+            return false;
+        };
+        let Ok(mesh) = Mesh::make_indexed(
+            spec,
+            Mode::Triangles,
+            &vertex_buffer,
+            chunk.len() * 4,
+            0,
+            &index_buffer,
+            chunk.len() * 6,
+            0,
+            None,
+            &[],
+            bounds,
+        ) else {
+            return false;
+        };
+        layer.draw_mesh(&mesh, keep.clone(), &paint);
+    }
+    true
+}
+
+/// A rectangle and a shader a star: what is done where meshes are not drawn.
+fn paint_star_squares(layer: &sk::Canvas, effects: &Effects, drawn: &[Drawn]) {
+    let mut builder = sk::runtime_effect::RuntimeShaderBuilder::new(effects.star.clone());
+    let mut paint = sk::Paint::default();
+    paint.set_blend_mode(sk::BlendMode::Plus);
+    paint.set_anti_alias(false);
+    for star in drawn {
+        let _ = builder.set_uniform_float("uAt", &[star.at.0, star.at.1]);
+        let _ = builder.set_uniform_float("uSigma", &[star.sigma]);
+        let _ = builder.set_uniform_float("uFlux", &[star.flux]);
         let _ = builder.set_uniform_float("uColour", &star.colour);
         paint.set_shader(builder.make_shader(&sk::Matrix::new_identity()));
         layer.draw_rect(
             sk::Rect::new(
-                (px - half) as f32,
-                (py - half) as f32,
-                (px + half) as f32,
-                (py + half) as f32,
+                star.at.0 - star.half,
+                star.at.1 - star.half,
+                star.at.0 + star.half,
+                star.at.1 + star.half,
             ),
             &paint,
         );
@@ -766,6 +989,20 @@ pub fn describe_dir(dir: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rehearsal_and_visible_sky_share_the_preloaded_maps() {
+        preload(1100.0, 740.0);
+        let first = shared_maps(default_sky_dir()).expect("shipped sky");
+        preload(1100.0, 740.0);
+        let second = shared_maps(default_sky_dir()).expect("same sky");
+        assert!(Rc::ptr_eq(&first, &second));
+    }
+
+    #[test]
+    fn star_mesh_shaders_compile() {
+        assert!(super::star_mesh_spec().is_some());
+    }
 
     #[test]
     fn the_shipped_files_read() {

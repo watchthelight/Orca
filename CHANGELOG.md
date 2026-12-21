@@ -4,6 +4,135 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.52 - 2026-12-20
+
+- Pod hosts can turn off "Ask before letting anyone in" to let guests join automatically with a valid link or code. In a listed Pod, anyone who can see the listing can then join without asking. Refreshing the listing keeps your choice. New hosts start with approval on.
+- TIDAL now follows disc and track order when loading albums. Orca skips to a song only when it knows its place in the album. It also waits for the mixer during startup and applies the same volume again after a player restart.
+- Restarting YouTube Music, Apple Music or SoundCloud closes only the player tab. If you have several tabs open for the same service, close the extras and try again. Orca stops showing stale playback and ad status when the page stops responding.
+
+## 3.1.51 - 2026-12-20
+
+- Spotify libraries keep the first copy of each liked song, playlist and saved album when pages overlap. Repeated songs in a playlist stay in order. Search skips local and unavailable tracks.
+- If Spotify loses its connection while loading more tracks, the tracks you already loaded stay visible. Use Show more to retry. Add all continues past pages with no playable tracks.
+- Discord Sync checks both players against their reported positions and offsets. Install this update on both computers for the new checks. The singer can see whether Windows detects an active Discord mic session. Orca reads no microphone audio.
+- Listeners can keep Discord Call Debug open to supply the incoming jitter buffer. Orca follows sustained buffer changes up to a total automatic delay of two seconds. `Delay estimated` means some timing information is missing. `Players synced` confirms player timing only. Orca cannot hear when a voice reaches you.
+
+## 3.1.50 - 2026-12-20
+
+- If the host briefly locks the Pod queue, Orca now leaves the guest's Spotify additions from that interval in Spotify. Capture resumes from a fresh snapshot when the host unlocks the queue.
+- Orca remembers which Spotify entries it has seen in this Pod after a reconnect, a failed read or turning capture off and on. You can still add another copy of the same song.
+- Spotify queue capture remains off by default in Settings > Music player. Queue reads and track lookups passed with Spotify desktop. Transfer and removal were tested with simulated entries.
+- Player support, Pod protocol and sync timing are unchanged from 3.1.49.
+
+## 3.1.49 - 2026-12-20
+
+- Orca follows Windows text size when it opens or regains focus. Text and controls grow together as space allows. Enlarge the window to fit more of the requested size. The compact player keeps its fixed size.
+- Turning off Windows animation effects during a switch to or from the compact player now finishes the switch immediately. Next and Mute stay separate in narrow Pod windows.
+- Add tracks keeps results visible while a new search loads. Fast scrolling no longer leaves blank rows. Late replies no longer replace newer searches or undo a confirmed like.
+- The cover and sky fade together. Restoring a maximized window after a display change brings the title bar back within reach.
+- Discord presence retries failed connections and handles quick changes to the sharing setting. The restart check with Discord is still open.
+- Player support, Pod protocol and sync timing are unchanged from 3.1.35.
+
+## 3.1.35 - 2026-12-19
+
+- Update both computers for Discord Sync. When the host and guest choose Sing or Listen, Orca checks Pod timing against UTC(NIST) and Cloudflare. Both time services see your IP address. Orca leaves your system clock alone and uses Pod timing if the checks fail or disagree.
+- Voice arrival is still an estimate. Hover over a missing Ping or Buffer reading for help with Discord Call Debug.
+- Friends and Join a Pod refresh while visible. Failed refreshes remove stale hosting and join options. Hosts send listing changes in order when a Pod closes.
+- In Add tracks, open Your library to search playlists by name or owner across pages. Press Refresh after adding a playlist in Spotify. A failed album request no longer hides playlists.
+- Restored the Spotify track lookup used to move new manual queue entries into a Pod on affected desktop builds. Orca still checks that the Pod accepted the exact entry before asking Spotify to remove it.
+
+## 3.1.34 - 2026-12-19
+
+- Update both computers for Discord Sync. Choose Sing or Listen. One person sings at a time, and the next singer takes over on the next track. Duet has been removed.
+- Manual offset now stays set through Resync and preset changes. If the music reaches you before the singer, increase your offset and press Resync. A positive offset plays the music later on your computer.
+- Discord Sync shows the applied manual offset separately from automatic delay. Orca now checks Discord's call window directly for timing. Delay estimated means some call readings are missing. Voice arrival remains an estimate.
+- The Sync panel shows how much recent clock offset readings vary. Discord presence retries a stalled connection.
+- Liminal shows co-fronting names together in Pods and Friends. Diagnostics remove more private member details and credentials.
+
+## 3.1.29 - 2026-12-19
+
+- Update both computers for Discord Sync. Choose Sing on one and Listen on the other. Orca adjusts the listener's music as the singer's player drifts ahead or behind.
+- The live graph shows each delay adjustment, Discord ping and the jitter buffer when available. Players synced confirms reported player timing. Use the speaker icon to enable a short dial-up cue for this Pod.
+- Orca checks which outputs the players use and estimates extra delay for recognized Bluetooth profiles. Participating clients share a timing flag and an output allowance. Device names stay local. Voice arrival remains an estimate. No microphone access is needed.
+- The live Friends audit verified offline status, reconnects, picture visibility and removal across three isolated clients.
+
+## 3.1.24 - 2026-12-19
+
+- Spotify albums open again on desktop builds that omit the usual album lookup. Verified all 24 tracks of C418's Minecraft - Volume Alpha, including the last page.
+
+## 3.1.23 - 2026-12-19
+
+- Update both computers and create a fresh Pod. Ask to join and Orca links can use a relay both sides can reach, even when their first choices differ. Orca also retries direct connections and recovers missing relay routes after a disconnect.
+- Discord Sync adds Sing, Listen and Duet. Solo singers and pairs rotate with the track. Listeners can follow the singing with a local music delay. Choosing a part shares your role and rounded ping with the Pod.
+- A one-minute graph shows music delay and Discord ping separately. Orca reads available call timing on Windows without microphone access. Timing is an estimate.
+- Track rows keep their position as search and library results fade in.
+
+## 3.1.22 - 2026-12-19
+
+- If Ask to join or a Pod link times out, update the host first and create a new Pod. Orca now checks which public relays answer over HTTPS before it picks one for invitations. Guests can still connect directly.
+- In Settings > Profile, follow your signed-in Liminal system without a public profile address. You can use Orca's separate window or choose Chrome 144 or later. Sharing needs your permission. It stops when the window closes, the reading fails or the system changes.
+- Orca checks all member pages seen by the Liminal window and reads active front entries alongside member flags. Friends clears an old group picture when the current front has no picture.
+- The window follows display changes more closely. Settings and the sky dial prepare more of their first animation in advance. This can add time at startup. A short pause can still occur when closing the dial at night.
+- Search ignores late results after a service switch. Orca remembers manual matches across restarts and distinguishes clean and explicit versions. Spotify artwork follows the visible rows. TIDAL skips unreliable album positions.
+- Signing out discards late account replies. Diagnostics omit more private data. Leaving a Pod clears pending chat, reaction and phone control requests.
+
+## 3.0.3 - 2026-12-18
+
+- The sky dial now prepares its opening, stars and Milky Way ahead of time. Colors ease together as you turn or reverse the dial. Midnight stays selected. A click during startup can still wait for graphics preparation.
+- Spotify listeners can turn on "Move new Spotify queue additions to my Pod" in Settings under Music player. The switch starts off. Once connected, queue a track manually in Spotify to share it with the Pod. Existing entries and recommendations stay in Spotify.
+- Orca checks that the Pod accepted the track before asking Spotify to remove that exact entry. If the entry is ambiguous or Spotify is unavailable, check both queues. Queue reading was checked live. Transfer and removal were tested in simulation.
+
+## 3.0.0 - 2026-12-18
+
+This update includes the native window fixes and all the new Pod features in one release.
+
+### Added
+
+- SoundCloud as a sixth player, opened in an Edge app window of Orca's with a profile of its
+  own that is kept, so you stay signed in. Orca asks SoundCloud's own page to load, search and
+  control tracks, as for the other web players, and follows `on.soundcloud.com` share links.
+  No SoundCloud API or key is used (docs/decisions/0026-soundcloud-through-its-page.md). A peer
+  older than 3.0 reads the new service name as "other" and finds the track by its text, so the
+  protocol minor does not change for it.
+- Liminal profile sync: in Settings, Profile, give Orca the address of your public Liminal
+  profile, or sign in to Liminal in the window Orca opens for it, and who is fronting can
+  stand in for your name and picture. When several people front together, their pictures
+  share the circle and the first person supplies the name. Disconnecting puts your own back. It fails quietly if
+  Liminal changes (docs/decisions/0027-liminal-profile-sync.md).
+- A Sponsor button in Settings, Help and about, beside "Show licenses". It opens
+  watchthelight's GitHub Sponsors page.
+- A Balance button in the Pod's queue, beside Shuffle and Repeat, and on the phone page: it puts
+  the tracks to come in turns by who added them, so everybody gets equal turns. The track that
+  plays and the next one stay where they are, and each person's tracks keep their own order.
+  The host works the order out, so every side shows the same queue. It is off, with the reason
+  as its tooltip, when the host has locked the queue, when one person added everything, when the
+  queue is in turns already, and when the host's Orca is older than 3.0
+  (docs/decisions/0028-queue-balance.md).
+- Synced lyrics, like the ones Spotify shows: a panel of the Pod whose list scrolls with the
+  track and lights the line being sung, for every member of the Pod who turns it on. Off
+  until you turn it on. While it is on, Orca asks lrclib.net (no key, no account) for each
+  track's lyrics with its title, first artist, album and length, and shows nothing when the
+  service has none (docs/decisions/0029-synced-lyrics-from-lrclib.md). Nothing about lyrics
+  goes over the Pod's connection, so Pods with older versions are not affected. The privacy
+  policy says what is sent. For the native interface only: the lyrics button is in the Pod's
+  controls and the switch is in the panel.
+
+### Fixed
+
+- The dial follows display refreshes. Orca prepares the night sky ahead of time and draws
+  the stars together on the GPU. Golden Hour and Dawn blend when the dial crosses the horizon.
+- Nested Settings pages now fade and blur when opened or closed.
+- Late lyrics and Liminal replies no longer replace the current selection. Orca forgets the
+  cached profile when it stops being public and protects the original picture if backup fails.
+
+- The website, https://getorca.online, is dark whatever the browser's colour setting is.
+
+### Protocol
+
+- Minor 9 adds the action `balance`. The answer is the `reordered` event every version reads, so
+  older guests in a Pod with a 3.0 host see the new order. A guest of 3.0 asks only a host of
+  minor 9 or later.
+
 ## 2.6.0 - 2026-12-17
 
 ### Changed

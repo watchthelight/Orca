@@ -158,6 +158,14 @@ pub fn snap(value: f32) -> f32 {
     (value * 64.0).floor() / 64.0
 }
 
+struct Paragraph {
+    text: String,
+    style: Style,
+    width: f32,
+    lines: Vec<Shaped>,
+    used: bool,
+}
+
 /// The fonts, made once: each face at each weight and size is a font of its own, since the
 /// variation axes are set on the face.
 pub struct Fonts {
@@ -168,6 +176,7 @@ pub struct Fonts {
     mono: [sk::Typeface; 2],
     system: Option<sk::Typeface>,
     made: RefCell<HashMap<(Face, u32, u32, bool), sk::Font>>,
+    paragraphs: RefCell<Vec<Paragraph>>,
 }
 
 impl std::fmt::Debug for Fonts {
@@ -203,6 +212,7 @@ impl Fonts {
             system: manager.match_family_style("Segoe UI", sk::FontStyle::normal()),
             manager,
             made: RefCell::new(HashMap::new()),
+            paragraphs: RefCell::new(Vec::new()),
         })
     }
 
@@ -305,7 +315,34 @@ impl Fonts {
     /// at spaces, a word wider than the line left whole on a line of its own, and at every
     /// line break in the text. Each line is shaped by itself, its spaces at the end left out.
     pub fn wrap(&self, text: &str, style: &Style, width: f32) -> Vec<Shaped> {
-        self.wrap_inner(text, style, width)
+        // Taffy measures the same paragraphs repeatedly during a screen crossing.
+        // Reuse complete lines so shaping still accounts for kerning and ligatures.
+        if let Some(entry) = self
+            .paragraphs
+            .borrow_mut()
+            .iter_mut()
+            .find(|entry| entry.width == width && entry.style == *style && entry.text == text)
+        {
+            entry.used = true;
+            return entry.lines.clone();
+        }
+        let lines = self.wrap_inner(text, style, width);
+        let mut paragraphs = self.paragraphs.borrow_mut();
+        if paragraphs.len() < 128 && text.len() <= 2048 && lines.len() <= 32 {
+            paragraphs.push(Paragraph {
+                text: text.to_owned(),
+                style: *style,
+                width,
+                lines: lines.clone(),
+                used: true,
+            });
+        }
+        lines
+    }
+
+    /// Drop text that left the screen. Only the current layout can benefit the next.
+    pub(crate) fn finish_layout(&self) {
+        self.paragraphs.borrow_mut().retain_mut(|entry| std::mem::take(&mut entry.used));
     }
 
     /// One line cut to fit `width` as `text-overflow: ellipsis` cuts it: the most characters
@@ -412,6 +449,28 @@ fn feature(tag: [u8; 4]) -> sk::shaper::Feature {
         start: 0,
         end: usize::MAX,
     }
+}
+
+#[test]
+fn wrapping_reuses_only_matching_lines_in_adjacent_layouts() {
+    let fonts = Fonts::new().expect("fonts");
+    let text = "one two three";
+    let first = fonts.wrap(text, &TOOLTIP, 300.0);
+    fonts.finish_layout();
+    let again = fonts.wrap(text, &TOOLTIP, 300.0);
+    assert_eq!(first[0].width, again[0].width);
+    assert_eq!(fonts.paragraphs.borrow().len(), 1);
+    assert!(fonts.wrap(text, &TOOLTIP, 1.0).len() > 1);
+    let spaced = fonts.wrap(text, &TOOLTIP.spacing(2.0), 300.0);
+    assert!(spaced[0].width > again[0].width);
+    fonts.wrap("new text", &TOOLTIP, 300.0);
+    assert_eq!(fonts.paragraphs.borrow().len(), 4);
+    fonts.finish_layout();
+    fonts.wrap("new text", &TOOLTIP, 300.0);
+    fonts.finish_layout();
+    assert_eq!(fonts.paragraphs.borrow().len(), 1);
+    fonts.finish_layout();
+    assert!(fonts.paragraphs.borrow().is_empty());
 }
 
 /// A face with its variation axes set.

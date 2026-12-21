@@ -1,0 +1,20 @@
+# <wtl> project: orca | file: services/relay/relay.toml | author: watchthelight </wtl>
+# One regional iroh-relay 1.7.0. Use a dedicated hostname for each region.
+enable_relay = true
+enable_quic_addr_discovery = true
+http_bind_addr = "127.0.0.1:3340"
+enable_metrics = true
+metrics_bind_addr = "127.0.0.1:9090"
+relay_urls = ["https://use1.relay.watchthelight.org/"]
+min_protocol_version = "iroh-relay-v3"
+
+[limits.client.rx]
+bytes_per_second = 262144
+max_burst_bytes = 1048576
+
+[tls]
+cert_mode = "Manual"
+manual_cert_path = "/etc/orca-relay/fullchain.pem"
+manual_key_path = "/etc/orca-relay/privkey.pem"
+https_bind_addr = "0.0.0.0:443"
+quic_bind_addr = "0.0.0.0:7842"

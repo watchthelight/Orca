@@ -9,9 +9,9 @@ come from [spikes/link](../../spikes/link/README.md).
 
 | Form | Example | Strength |
 | --- | --- | --- |
-| Code | `K7VX4P` | 29.7 bits. The host confirms the guest by hand. |
+| Code | `K7VX4P` | 29.7 bits. Exchanged for a one-time pass. |
 | Code link | `orca://join/K7VX4P` | Same as the code. |
-| Invitation link | `orca://join/AQ3k...` (about 114 characters) | 128-bit secret. No prompt unless the host asks to confirm everyone. |
+| Invitation link | `orca://join/AQ3k...` (about 114 characters) | 128-bit secret. Uses the same host approval switch as a code. |
 | HTTPS link | `https://orca.watchthelight.org/join#AQ3k...` | Same ticket. It is what "Copy link" hands over (decision 0010). The page is not on the host yet. |
 
 The join field in Orca accepts any of the four, pasted or typed, and a bare ticket as well. The
@@ -130,6 +130,10 @@ guest                                   doorbell (host)               Pod endpoi
   |<-- welcome, snapshot --------------------------------------------------| host said yes
 ```
 
+The diagram shows the default. With approval off the host skips `pending`
+and the match number after checking the proof. Both kinds of invitation
+still require a valid proof, an open Pod and a free seat.
+
 The doorbell exchange is one bidirectional stream opened by the guest:
 
 1. The guest sends exactly 32 bytes, the code proof, and finishes its side of the stream.
@@ -155,7 +159,7 @@ Checked in this order for every new connection:
 5. Another join is waiting for the host's answer: `refused { reason: "busy" }`.
 6. The proof matches no open invitation, or `hello.admit` is of a kind this host does not know:
    `refused { reason: "invitation" }`, and the failure is counted.
-7. The invitation came from a link and the host has not asked to confirm everyone: admit.
+7. The link or code pass is valid and the host turned off approval. Admit the guest.
 8. Otherwise send `pending` and ask the host. Yes admits. No gives `refused { reason:
    "declined" }`. No answer within 60 s gives `refused { reason: "no_answer" }`.
 
@@ -190,20 +194,18 @@ attempts. That code is no longer valid.") and offers a new code. Nothing is retr
 - **Decline** a waiting guest.
 - **Remove the guest**: the guest gets `ended { reason: "removed" }`, its key loses the seat, and
   a new invitation can be made.
-- **Confirm everyone**: a setting. When on, link guests also wait for a yes.
+- **Ask before letting anyone in** starts on for each new host. Turning it off allows
+  automatic admission with either a link or a code. Listing the Pod makes its link
+  available to anyone on the list. Renewing a listing never changes the choice.
+  Turning approval back on affects future attempts. A pending request still needs an answer.
 
 ## When a code cannot be resolved
 
-A code depends on the public lookup service: the guest derives the doorbell's key from the code
-and asks that service which relay the doorbell sits on. If the service is down, slow or blocked
-on the guest's network, no doorbell answers and the guest is told "The host could not be
-reached. Check the code and both internet connections." Nothing is retried in the background.
-
-The invitation link is the way around it. Its ticket names the Pod endpoint's key and the relay
-it sits on, so the guest dials without asking the lookup service anything. The waiting screen
-offers "Copy link" next to "Copy code" for that reason. A link needs the relay to be reachable,
-and if the relays are down as well, no Pod can be joined from another network until they are
-back.
+The guest derives the doorbell's key from the code. It tries the public relays that answered
+its HTTPS check. When the check finds none, the guest falls back to the lookup service.
+The invitation link skips the doorbell and gives the guest the Pod key and a preferred relay.
+Ask to join uses the same ticket. Both routes require a relay the host and guest can reach
+for the initial connection. Older hosts may listen only on the relay in the ticket.
 
 ## The HTTPS page
 

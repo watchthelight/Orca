@@ -49,6 +49,8 @@
     shuffle: {
       line: "M3.5 6.5h2.2a4 4 0 0 1 3.4 1.9l1.8 3.2a4 4 0 0 0 3.4 1.9h2.2M14.5 4.5l2 2-2 2M14.5 11.5l2 2-2 2M3.5 13.5h2.2a4 4 0 0 0 2.4-.8M16.5 6.5h-2.2a4 4 0 0 0-2.4.8",
     },
+    // Balance (Orca 3.0): scales, for equal turns in the queue.
+    balance: { line: "M10 4v11.5M6.5 16h7M4 6.5h12M4 6.5 2.2 11h3.6zM16 6.5 14.2 11h3.6z" },
     repeat: {
       line: "M4.5 9.5V8A2.5 2.5 0 0 1 7 5.5h8.5M13.5 3.5l2 2-2 2M15.5 10.5V12a2.5 2.5 0 0 1-2.5 2.5H4.5M6.5 12.5l-2 2 2 2",
     },
@@ -76,6 +78,8 @@
     },
     pin: { line: "M7 3.5h6M8 3.5v4.3l-2.2 3.2h8.4L12 7.8V3.5M10 11v5.5" },
     "pin-on": { area: "M6.6 2.75h6.8a.75.75 0 0 1 0 1.5h-.65v3.32l2.07 3a.75.75 0 0 1-.62 1.18H5.8a.75.75 0 0 1-.62-1.18l2.07-3V4.25H6.6a.75.75 0 0 1 0-1.5z", line: "M10 11.5v5" },
+    // Synced lyrics (3.0): a microphone. Used by the native interface; the table is shared.
+    lyrics: { line: "M10 3.5a2 2 0 0 1 2 2v3.5a2 2 0 0 1-4 0V5.5a2 2 0 0 1 2-2zM6 9.5a4 4 0 0 0 8 0M10 13.5v3M7.5 16.5h5" },
   } as const satisfies Record<string, Shape>;
 
   export type IconName = keyof typeof shapes;

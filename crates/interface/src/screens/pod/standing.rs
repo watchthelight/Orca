@@ -50,22 +50,11 @@ pub struct Peer {
 #[serde(default)]
 pub struct Pings {
     pub jitter_us: Option<f64>,
+    pub offset_span_us: Option<f64>,
 }
 
-/// The values that steer how the players are held together (lib/pod.ts, Tuning).
-#[derive(Clone, Copy, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
-#[serde(default)]
-pub struct Tuning {
-    pub clock_interval_ms: f64,
-    pub clock_window: f64,
-    pub observe_interval_ms: f64,
-    pub deadband_ms: f64,
-    pub threshold_ms: f64,
-    pub cooldown_ms: f64,
-    pub start_lead_ms: f64,
-    pub corrections_per_minute: f64,
-    pub offset_ms: f64,
-}
+// Keep the exact integer fields used in engine commands, including signed offsets.
+pub use orca_sync::Tuning;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
@@ -80,6 +69,7 @@ pub struct Seat {
 pub struct Telemetry {
     pub path: Option<Path>,
     pub clock: Option<Clock>,
+    pub utc_checked: bool,
     pub mine: Follow,
     pub theirs: Option<Peer>,
     pub others: Vec<Seat>,
@@ -170,6 +160,40 @@ pub fn queue_off(view: &PodView) -> Option<&'static str> {
     }
     if !may_queue(view) {
         return Some(words::QUEUE_LOCKED);
+    }
+    None
+}
+
+/// The upcoming rows and who added each, as the balance reads them.
+pub fn turns_of(view: &PodView) -> Vec<(&str, u8)> {
+    view.queue.upcoming.iter().map(|item| (item.id.as_str(), item.added_by)).collect()
+}
+
+/// The upcoming rows in the order that gives each person equal turns
+/// (docs/decisions/0028-queue-balance.md). The host works out the same order from its own list.
+pub fn balanced_order(view: &PodView) -> Vec<String> {
+    orca_balance::order(&turns_of(view)).into_iter().map(str::to_owned).collect()
+}
+
+/// Why the queue cannot be balanced from here right now, or none when it can. Locked and
+/// connecting come first, as for every queue control; then a host that does not know the
+/// request; then a queue with nothing to do. The control stays and says why.
+pub fn balance_off(view: &PodView) -> Option<&'static str> {
+    if let Some(why) = queue_off(view) {
+        return Some(why);
+    }
+    if !view.can_balance {
+        return Some(words::BALANCE_OLD_HOST);
+    }
+    let rows = turns_of(view);
+    if rows.len() < 2 {
+        return Some(words::BALANCE_NOTHING);
+    }
+    if orca_balance::people(&rows) < 2 {
+        return Some(words::BALANCE_ONE_PERSON);
+    }
+    if orca_balance::is_balanced(&rows) {
+        return Some(words::BALANCE_DONE);
     }
     None
 }

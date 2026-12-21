@@ -129,7 +129,7 @@ async fn run(out: Out) {
         picture: None,
         seed: 7,
         code_lifetime: CODE_LIFETIME,
-        confirm_everyone: false,
+        confirm_everyone: true,
         permissions: Permissions::default(),
         orca_id: None,
         app: "orca-engine views".into(),

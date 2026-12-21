@@ -53,6 +53,7 @@ defaults:
     shell: bash
 
 env:
+  ORCA_RELAY_REGIONS: ${{ vars.ORCA_RELAY_REGIONS }}
   NODE_VERSION: "24.24.0"
   ABOUT_VERSION: "0.9.3"
   ABOUT_SHA256: "9e2942533ef1c592c4a70bdb384cae1550a3f5fc9ae40379b6662e3d2f16fe02"
@@ -117,7 +118,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.plan.outputs.ref }}
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: require the tagged commit on main
+        if: steps.plan.outputs.tag != ''
+        run: |
+          if ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error::Merge the release commit into main before tagging it."
+            exit 1
+          fi
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -279,7 +289,28 @@ jobs:
           chmod 600 ~/.ssh/orca_attach
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/orca_attach -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
           git clone --depth 1 git@github.com:watchthelight/Orca-attach.git "$RUNNER_TEMP/attach"
-          for f in spotify.js spotify-catalog.js spotify-control.js spotify-library.js tidal.js tidal-catalog.js tidal-control.js youtube-music.js youtube-music-catalog.js youtube-music-control.js qobuz.js qobuz-catalog.js qobuz-control.js qobuz-modules.js apple-music.js apple-music-catalog.js apple-music-control.js; do
+          # Keep the current Apple Music catalog. Until SoundCloud lands on the
+          # private default branch, take only its three scripts from the live check.
+          if [ ! -f "$RUNNER_TEMP/attach/attach/soundcloud.js" ]; then
+            live=d77fd8407bff9efe7e29360e2a18bc8cf72f06c3
+            git -C "$RUNNER_TEMP/attach" fetch --depth 1 origin "$live"
+            git -C "$RUNNER_TEMP/attach" restore --source="$live" --worktree -- \
+              attach/soundcloud.js attach/soundcloud-catalog.js attach/soundcloud-control.js
+          fi
+          # Pin the reviewed queue controls without replacing the other player scripts.
+          queue=1a7b34cb81d32a7ca4afa574d94ba6819f0649d3
+          git -C "$RUNNER_TEMP/attach" fetch --depth 1 origin "$queue"
+          git -C "$RUNNER_TEMP/attach" restore --source="$queue" --worktree -- attach/spotify-control.js
+          # Use the desktop track lookup tested with Spotify queue capture.
+          track=770a6245e32c466815ae9cb5c961ed5d5748a6ef
+          git -C "$RUNNER_TEMP/attach" fetch --depth 1 origin "$track"
+          git -C "$RUNNER_TEMP/attach" restore --source="$track" --worktree -- attach/spotify-catalog.js
+          # Keep album lookup available on Spotify desktop snapshot builds.
+          album=9747637a7c46b16b328b78dc3dda9ad995e71d4e
+          git -C "$RUNNER_TEMP/attach" fetch --depth 1 origin "$album"
+          git -C "$RUNNER_TEMP/attach" restore --source="$album" --worktree -- attach/spotify-library.js
+          for placeholder in crates/players/src/attach/*.js; do
+            f=${placeholder##*/}
             src="$RUNNER_TEMP/attach/attach/$f"
             [ -f "$src" ] || { echo "the closed attach layer is missing $f" >&2; exit 1; }
             cp "$src" "crates/players/src/attach/$f"
@@ -309,7 +340,7 @@ jobs:
           ORCA_DISCORD_CLIENT_ID: ${{ vars.ORCA_DISCORD_CLIENT_ID }}
         run: cargo build --release --locked -p orca-native
 
-      # The scripts inside the program that was just built: all seventeen are there, and each is
+      # The scripts inside the program that was just built: all the scripts are there, and each is
       # one expression that Orca's call can be built around. From 1.5.5 to 1.8.0 they were several
       # statements, and every call into the players failed in a released program.
       - name: the embedded player scripts can be called
@@ -628,6 +659,42 @@ jobs:
           if (Test-Path 'HKCU:\Software\Classes\orca') { throw 'the link scheme is still registered' }
           $data = Join-Path $env:LOCALAPPDATA 'org.watchthelight.orca'
           "program, Start menu link, list entry and link scheme are gone; data folder kept: $(Test-Path $data)"
+
+      - name: upgrade a signed 3.1.51 installation on the Windows runner
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $ErrorActionPreference = 'Stop'
+          . (Join-Path $env:RUNNER_TEMP 'windows-of.ps1')
+          $installed = Join-Path $env:LOCALAPPDATA 'Programs\Orca\Orca.exe'
+          $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Orca'
+          $marker = Join-Path $env:LOCALAPPDATA 'org.watchthelight.orca\upgrade-check.txt'
+          $old = Join-Path $env:RUNNER_TEMP 'previous-orca.exe'
+          Invoke-WebRequest -Uri 'https://github.com/watchthelight/Orca/releases/download/v3.1.51/Orca.exe' -OutFile $old -MaximumRetryCount 2
+          $expected = 'eb3752a1d4e988cdcfee179725614af4d2dd689ff5241338b71799417f89b786'
+          if ((Get-FileHash -LiteralPath $old).Hash -ne $expected) { throw 'unexpected 3.1.51 download' }
+          if ((Get-AuthenticodeSignature $old).Status -ne 'Valid') { throw 'invalid 3.1.51 signature' }
+          foreach ($source in @($old, (Resolve-Path 'out/Orca.exe').Path)) {
+            $version = (Get-Item -LiteralPath $source).VersionInfo.ProductVersion
+            $folder = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString()))
+            $setup = Join-Path $folder.FullName 'Orca-Install.exe'
+            Copy-Item -LiteralPath $source -Destination $setup
+            $run = Start-Process -FilePath $setup -PassThru
+            if (!$run.WaitForExit(60000) -or $run.ExitCode -ne 0) { throw "setup failed for $version" }
+            Start-Sleep -Seconds 20
+            if ((Get-FileHash $installed).Hash -ne (Get-FileHash $source).Hash) { throw 'installed bytes differ' }
+            if ((Get-ItemProperty $entry).DisplayVersion -ne $version) { throw 'installed version differs' }
+            $apps = @(Get-Process Orca | Where-Object Path -eq $installed)
+            if ($apps.Count -ne 1 -or (Get-ShownTitles $apps[0].Id) -notcontains 'Orca') { throw "no window for $version" }
+            if ($source -eq $old) {
+              Set-Content -LiteralPath $marker -Value 'keep'
+            } elseif ((Get-Content -LiteralPath $marker) -ne 'keep') {
+              throw 'upgrade lost the profile marker'
+            }
+            "Verified installed $version and its window"
+            Stop-Process -InputObject $apps[0] -Force
+            [void]$apps[0].WaitForExit(10000)
+          }
 
   draft:
     needs: [build, verify]

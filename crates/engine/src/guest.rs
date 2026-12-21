@@ -66,6 +66,7 @@ struct DialDone {
 }
 
 struct Guest {
+    utc: crate::utc::Reference,
     core: Core,
     side: GuestSide,
     dialer: Arc<dyn Dialer>,
@@ -118,6 +119,7 @@ pub(crate) async fn run(
     let (made_tx, mut made) = mpsc::channel(1);
     let hello_caps = core.profile.caps.clone();
     let mut guest = Guest {
+        utc: Default::default(),
         core,
         side,
         dialer,
@@ -472,6 +474,16 @@ impl Guest {
             chat: session.chat().to_vec(),
             adverts: session.adverts(),
             can_ask: session.seat().is_some_and(|seat| seat.minor >= 7),
+            voices: session
+                .seat()
+                .filter(|s| s.minor >= orca_protocol::MINOR_VOICE)
+                .map(|_| session.voices().clone()),
+            voice_delay_ms: self.side.follower().voice_delay_ms(),
+            voice_synced: self.side.voice_synced(now),
+            voice_complete: self.side.voice_complete(now),
+            can_balance: session
+                .seat()
+                .is_some_and(|seat| orca_protocol::knows_balance(seat.minor)),
             who_has: crate::asked::WhoHas::of(session.asks(), session.you()),
             can_offer: CanOffer::No,
             can_host: self.roles.entrance.is_some() && session.speaks_handover(),
@@ -484,6 +496,7 @@ impl Guest {
             ),
             queue: queue.as_ref(),
             unanswered: session.drawn_intents(),
+            reordered: session.reordered(),
             timeline,
             position_ms: self.position(now),
             readiness: session.readiness().unwrap_or_default(),
@@ -580,12 +593,17 @@ impl Guest {
     /// Once a second: the inspector's numbers, and the position while the Pod plays.
     fn second(&mut self) {
         let now = self.core.now();
+        let enabled = self.core.profile.provider != orca_protocol::ProviderKind::Simulated
+            && self.side.session().wants_utc();
+        self.side.set_utc(self.utc.update(self.core.clock, enabled));
         let session = self.side.session();
+        let clock = session.clock_report(now);
         let numbers = Numbers {
             expected_ms: self.position(now),
             protocol_minor: session.seat().map(|seat| seat.minor),
             path: self.line.as_ref().map(|line| line.link().path().into()),
-            clock: session.clock_report(now).map(Into::into),
+            clock: clock.map(Into::into),
+            utc_checked: clock.is_some_and(|c| c.utc_checked),
             pings: Some(session.clock_stats().into()),
             status: self.side.status(now),
             theirs: session.host_status().copied(),
@@ -772,7 +790,7 @@ impl Guest {
         self.carry(now, effects);
     }
 
-    fn request(&mut self, Request { command, reply }: Request) {
+    fn request(&mut self, Request { command, reply, addition }: Request) {
         let now = self.core.now();
         let Some((command, reply)) = self.core.shared(command, reply) else { return };
         let action = match command {
@@ -782,7 +800,7 @@ impl Guest {
                     .into_iter()
                     .enumerate()
                     .map(|(at, track)| NewItem {
-                        id: ItemId::random(),
+                        id: addition.unwrap_or_else(ItemId::random),
                         track,
                         note: if at == 0 { note.clone() } else { None },
                     })
@@ -797,6 +815,30 @@ impl Guest {
                     return;
                 }
                 Action::Ask { n: self.core.library.asked.next(), tracks }
+            }
+            Command::VoiceOutput {
+                singer_ms,
+                listener_ms,
+                ping_ms,
+                buffer_ms,
+                singer_ready,
+                listener_ready,
+            } => {
+                self.side.set_voice_output(now, singer_ms, listener_ms);
+                self.side.voice_scan(ping_ms, singer_ready, listener_ready);
+                self.side.set_voice_buffer(buffer_ms);
+                let _ = reply.send(Ok(()));
+                return;
+            }
+            Command::Voice { mode, ping_ms, buffer_ms } => {
+                if self.side.session().seat().is_none_or(|s| s.minor < orca_protocol::MINOR_VOICE) {
+                    let _ = reply.send(Err(Refusal::Invalid {
+                        what: "The host needs to update Orca for Discord Sync.".into(),
+                    }));
+                    return;
+                }
+                self.side.set_voice_buffer(buffer_ms);
+                Action::Voice { mode, ping_ms }
             }
             Command::Chat { text } => {
                 if self.side.session().seat().is_some_and(|seat| seat.minor < 5) {
@@ -819,6 +861,22 @@ impl Guest {
             Command::Remove { item } => Action::Remove { item },
             Command::Clear => Action::Clear,
             Command::Shuffle => Action::Shuffle,
+            Command::Balance => {
+                // A host before 3.0 does not know the word and would call it invalid. Several
+                // moves in its place would not be one step: other edits could come between them,
+                // and a lock could stop them half way (docs/decisions/0028-queue-balance.md).
+                if self
+                    .side
+                    .session()
+                    .seat()
+                    .is_some_and(|seat| !orca_protocol::knows_balance(seat.minor))
+                {
+                    let what = "the host's Orca cannot balance the queue".to_owned();
+                    let _ = reply.send(Err(Refusal::Invalid { what }));
+                    return;
+                }
+                Action::Balance
+            }
             Command::Repeat { mode } => Action::Repeat { mode },
             Command::Play => Action::Play,
             Command::Pause => Action::Pause,

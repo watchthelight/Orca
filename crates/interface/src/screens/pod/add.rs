@@ -32,6 +32,8 @@ pub mod keys {
     pub const SEARCH: Key = key("add.tab-search");
     pub const LIBRARY: Key = key("add.tab-library");
     pub const FIELD: Key = key("add.field");
+    pub const FILTER: Key = key("add.filter-playlists");
+    pub const REFRESH_LIBRARY: Key = key("add.refresh-library");
     pub const NOTE: Key = key("add.note");
     /// The row of the result at an index: `sub(ROW, index)`.
     pub const ROW: Key = key("add.row");
@@ -156,6 +158,8 @@ pub struct Leaving {
     pub parts: Rc<Vec<Part>>,
     /// How far from the top of the list it stands, in pixels: where it was seen.
     pub shift: f32,
+    /// Content width of the previous list, including its choice of scrollbar.
+    pub width: Option<f32>,
     /// How visible it still is, 1 to 0.
     pub opacity: f32,
 }
@@ -434,7 +438,7 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
     let nothing = || Node::new(Style::default());
     let searching = a.opened.is_none() && a.tab == Tab::Search;
 
-    let tabs = if a.opened.is_none() {
+    let mut tabs = if a.opened.is_none() {
         Node::new(Style {
             display: Display::Flex,
             gap: Size { width: length(space::S1), height: zero() },
@@ -455,13 +459,25 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
         nothing()
     };
 
-    let entry = if searching {
+    if a.opened.is_none() && a.tab == Tab::Library {
+        let refresh = button(
+            ui,
+            Button::new(keys::REFRESH_LIBRARY, "refresh-library", Kind::Quiet, "Refresh"),
+        );
+        tabs.children.push(refresh);
+    }
+    let entry = if a.opened.is_none() {
+        let (key, placeholder) = if searching {
+            (keys::FIELD, SEARCH_FIELD)
+        } else {
+            (keys::FILTER, "Search playlists")
+        };
         let field = a.search.node_shaped(
             ui,
-            keys::FIELD,
+            key,
             "add-field",
-            SEARCH_FIELD,
-            SEARCH_FIELD,
+            placeholder,
+            placeholder,
             Shape {
                 height: 40.0,
                 left: space::S3 + 18.0 + space::S2,
@@ -533,7 +549,7 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
     if a.arriving < 1.0 {
         // The body arrives as one: its rows do not fade a second time inside it.
         body = vec![
-            Node::new(Style::default())
+            Node::new(Style { display: Display::Block, ..Style::default() })
                 .look(Look { opacity: a.arriving, ..Look::default() })
                 .children(body),
         ];
@@ -541,7 +557,11 @@ pub fn add(ui: &mut Ui, a: Add) -> Node {
     lines.extend(body);
     if let Some(gone) = &a.leaving {
         let mut crossing = Node::new(Style {
+            display: Display::Block,
             position: Position::Absolute,
+            // Paint the old rows at their original width without letting a tall
+            // outgoing list add a scrollbar to the incoming one.
+            size: Size { width: gone.width.map_or_else(auto, length), height: zero() },
             inset: Rect {
                 top: length(gone.shift),
                 left: length(0.0),

@@ -25,11 +25,14 @@ pub mod discord;
 mod event;
 pub mod friends;
 pub mod library;
+pub mod liminal;
+pub mod lyrics;
 pub mod players;
 pub mod pod;
 pub mod scheme;
 mod short_link;
 pub mod skymap;
+mod spotify_queue;
 pub mod startup;
 pub mod tray;
 pub mod update;
@@ -128,3 +131,6 @@ mod tests {
         assert_eq!(link_in(&[]), None);
     }
 }
+
+#[cfg(all(test, debug_assertions))]
+mod friends_live;

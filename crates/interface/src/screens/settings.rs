@@ -16,6 +16,7 @@ use crate::screens::settings_panes::{
 use crate::theme::{radius, space, text};
 use crate::widgets::{Button, CLEAR, Kind, button};
 
+pub mod liminal;
 pub mod picture;
 
 pub mod keys {
@@ -332,8 +333,8 @@ fn name_group(ui: &mut Ui, profile: &Profile, typed: &mut Field) -> Node {
     ])
 }
 
-/// The pane of one category: its name, then what it holds.
-fn pane(
+/// The content alone. A departing page must not move the live sidebar.
+pub fn page(
     ui: &mut Ui,
     view: &Settings,
     typed: &mut Field,
@@ -368,7 +369,7 @@ fn pane(
         (Some(Inner::FriendSettings), _) => None,
         (other, _) => other,
     };
-    let page = if let Some(which) = inner {
+    if let Some(which) = inner {
         settings_panes::inner_page(ui, which, beyond)
     } else {
         let body = match view.pane {
@@ -377,6 +378,7 @@ fn pane(
                 vec![
                     name_group(ui, &view.profile, typed),
                     picture::picture_group(ui, &view.profile, &beyond.picture),
+                    liminal::liminal_group(ui, &beyond.liminal, &mut beyond.liminal_url),
                 ],
             ),
             Pane::Player => settings_panes::player(ui, &view.player),
@@ -391,7 +393,18 @@ fn pane(
             Pane::Help => settings_panes::help(ui, &view.help),
         };
         grid(space::S6, vec![head, body]).name("settings-page")
-    };
+    }
+}
+
+fn pane(
+    ui: &mut Ui,
+    view: &Settings,
+    typed: &mut Field,
+    code: &mut Field,
+    beyond: &mut Beyond,
+) -> Node {
+    let title = words::PANES[view.pane.index()];
+    let page = page(ui, view, typed, code, beyond);
     let column = Node::new(Style {
         display: Display::Grid,
         align_content: AlignContent::START,

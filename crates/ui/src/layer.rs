@@ -72,8 +72,13 @@ fn coverage_with(
 /// Draws `draw` over the box `rect` into a surface whose pixel order is known and that has
 /// `samples` samples a pixel, so text in it is drawn with ClearType's colour fringes, and lays
 /// it on. The browser draws a layer that is opaque all through this way. What `draw` paints
-/// must cover the box.
-pub fn lcd(canvas: &sk::Canvas, rect: sk::Rect, samples: usize, draw: impl FnOnce(&sk::Canvas)) {
+/// must cover the box. Returns false if the caller should paint directly.
+pub fn lcd(
+    canvas: &sk::Canvas,
+    rect: sk::Rect,
+    samples: usize,
+    draw: impl FnOnce(&sk::Canvas),
+) -> bool {
     let matrix = canvas.local_to_device_as_3x3();
     let (device, _) = matrix.map_rect(rect);
     let left = device.left.floor();
@@ -95,11 +100,13 @@ pub fn lcd(canvas: &sk::Canvas, rect: sk::Rect, samples: usize, draw: impl FnOnc
         None => canvas.new_surface(&info, Some(&surface_props_lcd())),
     };
     let Some(mut layer) = layer else {
-        draw(canvas);
-        return;
+        return false;
     };
     {
         let inner = layer.canvas();
+        if inner.props().is_none_or(|p| p.pixel_geometry() == sk::PixelGeometry::Unknown) {
+            return false;
+        }
         inner.translate((-left, -top));
         inner.concat(&matrix);
         draw(inner);
@@ -109,4 +116,5 @@ pub fn lcd(canvas: &sk::Canvas, rect: sk::Rect, samples: usize, draw: impl FnOnc
     canvas.reset_matrix();
     canvas.draw_image(&image, (left, top), None);
     canvas.restore();
+    true
 }

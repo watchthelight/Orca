@@ -26,6 +26,7 @@ const services: Record<Provider, string> = {
   youtube_music: "YouTube Music",
   qobuz: "Qobuz",
   apple_music: "Apple Music",
+  soundcloud: "SoundCloud",
   simulated: "Simulated player",
   none: "No player",
   other: "Another player",
@@ -44,7 +45,8 @@ const refused: Record<RefuseReason, string> = {
 };
 
 const unreachable: Record<DialFailure, string> = {
-  unreachable: "Couldn't reach the host. Check the code and both internet connections.",
+  unreachable: "Couldn't reach the host. Make sure the Pod is still open and try again.",
+  no_shared_relay: "Couldn't reach the Pod's relay. Try hosting the Pod or switching networks.",
   timeout: "The host didn't answer in time.",
   code_rejected: "Invalid code. No Pod has this code.",
   refused: "The host refused the connection.",
@@ -169,7 +171,7 @@ export const pod = {
   admit: "Let in",
   decline: "Decline",
   askFirst: "Ask before letting anyone in",
-  askFirstTip: "On: you decide before a friend with the link comes in. Joining with the code always asks you.",
+  askFirstTip: "Off lets anyone with a valid link or code join, including through the Pod list.",
   inviteNotices,
 
   // In the Pod.
@@ -518,7 +520,7 @@ export const pod = {
       case "no_catalog":
         return "Can't search in this Pod. Before the next one, restart your music player from the home screen, or sign in to your music service in Settings.";
       case "not_a_link":
-        return "That isn't a Spotify, TIDAL, YouTube Music, Qobuz or Apple Music track link.";
+        return "That isn't a Spotify, TIDAL, YouTube Music, Qobuz, Apple Music or SoundCloud track link.";
       case "no_such_track":
         return "The service has no track for that link.";
       case "refused":

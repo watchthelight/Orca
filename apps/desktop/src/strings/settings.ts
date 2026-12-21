@@ -14,14 +14,17 @@ export const settings = {
     updates: "Updates",
     help: "Help & about",
   },
-  /** When a change of name or picture is seen, said while it matters. */
-  /** Under the name field: when a saved name is seen. */
-  nameWhen: "Saved names show in your next Pod.",
-  nameWhenInPod: "A saved name shows in this Pod at once.",
+  // One line under the name field: when a name shows, then what became of a save.
+  nameShowsNext: "Shows from your next Pod.",
+  nameShowsNow: "Shows in this Pod at once.",
   saveName: "Save",
   nameNotInPod: (reason: string): string =>
     `Saved on this computer, but this Pod didn't take it (${reason}). It shows in your next Pod.`,
   pictureNow: "A new picture shows in this Pod at once.",
+  nameSavedNext: "Saved. Shows from your next Pod.",
+  nameSavedNow: "Saved. Your Pod sees it now.",
+  /** Kept on this computer; the Pod did not take it. */
+  nameRefused: (reason: string): string => `Saved here, not in this Pod (${reason}). Shows from your next Pod.`,
   signInTitle: "Sign-in",
   skyBoth: "Enter both latitude and longitude, or clear both.",
   skyRange: "Latitude is -90 to 90 and longitude -180 to 180, in degrees, like 40.7 and -74.",
@@ -33,10 +36,12 @@ export const settings = {
   // Discord. The line says all that Discord is given, so the yes is made knowing it.
   discordName: "Show Orca in my Discord status",
   discordLine:
-    "While Orca and Discord both run on this computer, your Discord status shows Orca with its icon, and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.",
+    "Orca asks Discord to show its icon and \"In a Pod, 3 of 8\" while you're in one. Only the number of people is shown, never a track or anyone's name. Nothing goes to Orca's services.",
   discordUnavailable: "This copy of Orca can't show itself in Discord: it was built without Orca's Discord app id.",
-  discordShown: "Discord shows Orca now.",
-  discordWaiting: "Discord isn't running, or hasn't answered yet. Orca shows there once Discord starts.",
+  discordShown: "Discord accepted the activity. Your Discord settings control who can see it.",
+  discordConnectionFailed: "Orca couldn't connect to Discord to send your activity. Check that you're signed in to the desktop app. Orca will retry.",
+  discordRetrying: "Discord has not confirmed the activity. Orca will try again automatically.",
+  discordWaiting: "Waiting for the Discord desktop app.",
   introInPod: "The intro opens on the start screen. Leave the Pod to see it.",
   about: "About",
   version: "Version",
@@ -60,14 +65,9 @@ export const settings = {
   installationFailed: (detail: string): string => `Couldn't install Orca: ${detail}`,
   removalFailed: (detail: string): string => `Couldn't uninstall Orca: ${detail}`,
   autoChecks: "Check for updates automatically",
-  autoChecksLine:
-    "At startup and once a day, Orca asks its release page on GitHub for a newer version and " +
-    "shows a button in the title bar when there is one. Nothing installs until you press it.",
+  autoChecksLine: "Nothing installs until you press Install.",
   skyTitle: "Sky",
   skyLiveName: "Follow the sun",
-  skyLiveLine:
-    "The light behind the window follows the real sun, from daylight through sunset to night. " +
-    "It needs a place to know where the sun is.",
   skyUseLocation: "Use my location",
   skyLocating: "Locating\u2026",
   skyFound: "Location set.",
@@ -78,21 +78,15 @@ export const settings = {
   skyLat: "Latitude",
   skyLon: "Longitude",
   // A consent line: what is kept, where, and that it goes nowhere.
-  skyPlaceLine:
-    "Your latitude and longitude, from Windows or typed in. They stay on this computer and are " +
-    "never sent anywhere. Orca uses them only to place the sun.",
+  skyPlaceLine: "Stays on this computer.",
   coverLightName: "Light the window with the cover",
-  coverLightLine:
-    "While a track plays, its cover is the light behind the window. Turned off, the sky stays " +
-    "there while you listen.",
+  coverLightLine: "Off: the sky stays while you listen.",
   updateAvailable: (version: string): string => `Version ${version} is available`,
   checkingUpdates: "Checking for updates",
   upToDate: "This is the newest version.",
   updateFound: (version: string): string => `Version ${version} is available.`,
   installUpdate: (version: string): string => `Install version ${version}`,
-  installUpdateLine:
-    "Downloads the new version from Orca's release page on GitHub, checks its signature, " +
-    "then restarts Orca.",
+  installUpdateLine: "Orca restarts to finish.",
   installingUpdate: (version: string): string => `Installing version ${version}`,
   updateStep: {
     downloading: "Downloading",
@@ -130,8 +124,7 @@ export const settings = {
   licensesFailed: (reason: string): string => `Couldn't read the license file (${reason}).`,
   accounts: "Sign-in",
   // Only services with a sign-in stand here. Spotify has none and stands under Music player.
-  accountsLine:
-    "Sign in to use your TIDAL library. Sign-in opens in your browser, and Orca never sees your password.",
+  accountsLine: "Opens in your browser. Orca never sees your password.",
   signIn: "Sign in",
   signOut: "Sign out",
   cancelSignIn: "Cancel",

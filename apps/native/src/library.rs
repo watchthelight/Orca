@@ -6,7 +6,7 @@
 //! here, and what it draws is built by `orca_interface::screens::pod::library` so that the
 //! laboratory draws the same.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -85,11 +85,15 @@ pub struct Open {
 #[derive(Debug, Default)]
 pub struct Stock {
     pub lib: Library,
+    pub filter: orca_interface::field::Field,
+    searched: HashSet<String>,
+    // A cursor can advance even when every item on that page was unavailable.
+    track_pages: HashSet<String>,
+    liked_rows: HashSet<String>,
     pub playlists_next: Option<String>,
     pub albums_next: Option<String>,
     /// How many of the two first pages are still on their way, and what came.
     reading: u8,
-    got: (Option<ShelfPage>, Option<ShelfPage>),
     failed: bool,
     pub open: Option<Open>,
     turn: u64,
@@ -130,23 +134,19 @@ struct Held {
     image: Option<orca_ui::sk::Image>,
 }
 
-/// How long a body or a row takes to come in (`DURATION.state`), and how long the panel may be
-/// undrawn before what is on show is taken as new.
+/// How long a body or a row takes to come in (`DURATION.state`).
 const FADE_MS: f32 = 150.0;
-const IDLE: Duration = Duration::from_millis(250);
 
 /// The body that crosses with another, and the rows that came in.
 #[derive(Default)]
 struct Cross {
     key: u64,
-    seen: Option<Instant>,
     started: Option<Instant>,
     reduced: bool,
     arriving: bool,
     progress: f32,
     parts: Option<Rc<Vec<Part>>>,
-    offset: Option<f32>,
-    old: Option<(Rc<Vec<Part>>, f32)>,
+    old: Option<Leaving>,
     rows: std::cell::RefCell<HashMap<String, Instant>>,
     fading: std::cell::Cell<bool>,
 }
@@ -211,8 +211,17 @@ impl Shell {
     pub fn results_id(&self) -> u64 {
         match &self.stock.open {
             Some(open) => 1_000_000 + open.turn,
-            None if self.add_tab == Tab::Search => 2_000_000 + self.finds.turn,
+            None if self.add_tab == Tab::Search => 2_000_000 + self.finds.shown_turn,
             None => 0,
+        }
+    }
+
+    /// A new answer starts at its first match. A reply while browsing
+    /// a shelf must leave the shelf's menu and scroll position alone.
+    pub fn reset_search_rows(&mut self) {
+        if self.shows_search() {
+            self.stock.menu = None;
+            self.out.push(Command::ScrollTo(key(REGION), 0.0));
         }
     }
 
@@ -221,19 +230,27 @@ impl Shell {
     pub fn body_begin(&mut self, now: Instant, reduced: bool) {
         let key = self.body_key();
         let cross = &mut self.stock.cross;
-        let idle = cross.seen.is_none_or(|at| now.saturating_duration_since(at) > IDLE);
-        if idle || cross.key != key {
+        // open_add resets Stock. A pause in drawing can simply be the
+        // listener reading the results, so only a new body resets the rows.
+        if cross.key != key {
             cross.rows.get_mut().clear();
             cross.arriving = false;
             cross.old = None;
-            if !idle && !reduced {
-                cross.old = cross.parts.take().map(|parts| (parts, cross.offset.unwrap_or(0.0)));
+            if !reduced {
+                cross.old = cross.parts.take().map(|parts| {
+                    let last = found::seen::last();
+                    Leaving {
+                        parts,
+                        shift: last.offset().unwrap_or(0.0),
+                        width: last.width,
+                        opacity: 1.0,
+                    }
+                });
                 cross.arriving = cross.old.is_some();
                 cross.started = Some(now);
             }
             cross.key = key;
         }
-        cross.seen = Some(now);
         cross.reduced = reduced;
         cross.fading.set(false);
         let elapsed = cross
@@ -253,13 +270,12 @@ impl Shell {
         let cross = &mut self.stock.cross;
         let parts = Rc::new(parts);
         cross.parts = Some(parts.clone());
-        cross.offset = offset;
         let arriving = if cross.arriving { cross.progress } else { 1.0 };
         let new_offset = offset.unwrap_or(0.0);
-        let leaving = cross.old.as_ref().map(|(old, was)| Leaving {
-            parts: old.clone(),
-            shift: was - new_offset,
+        let leaving = cross.old.as_ref().map(|old| Leaving {
+            shift: old.shift - new_offset,
             opacity: 1.0 - cross.progress,
+            ..old.clone()
         });
         (parts, leaving, arriving)
     }
@@ -302,10 +318,11 @@ impl Shell {
         }
         lib.busy = true;
         self.stock.reading = 2;
-        self.stock.got = (None, None);
+        lib.why = None;
+        self.stock.searched.clear();
         self.stock.failed = false;
         for playlists in [true, false] {
-            self.spawn(move |core, inbox| {
+            self.spawn_add(move |core, inbox, generation| {
                 Box::pin(async move {
                     let page = if playlists {
                         core.library_playlists(player, None).await
@@ -315,10 +332,39 @@ impl Shell {
                     let result = page
                         .map(|page| page_of(&page))
                         .map_err(|failure| library_failure(&failure, display_name(player)));
-                    inbox.post(Msg::Library(Answered::Shelves { playlists, result }));
+                    inbox.post(Msg::Library(generation, Answered::Shelves { playlists, result }));
                 })
             });
         }
+    }
+
+    pub(crate) fn filter_playlists(&mut self) {
+        self.out.push(Command::ScrollTo(key(REGION), 0.0));
+        self.search_more_playlists();
+    }
+
+    // Search the listener's own shelves, without sending the query to a catalog.
+    // Fetch at most one page at a time and stop on a repeated cursor or error.
+    fn search_more_playlists(&mut self) {
+        if self.panel == Some(orca_interface::screens::pod::Panel::Add)
+            && self.add_tab == Tab::Library
+            && self.stock.open.is_none()
+            && !self.stock.filter.text.trim().is_empty()
+            && !self.stock.lib.busy
+            && let Some(next) = self.stock.playlists_next.clone()
+            && self.stock.searched.insert(next)
+        {
+            self.more_of(true);
+        }
+    }
+
+    fn matching_playlists(&self) -> impl Iterator<Item = &Shelf> {
+        let query = self.stock.filter.text.trim().to_lowercase();
+        self.stock.lib.playlists.iter().filter(move |p| {
+            query.is_empty()
+                || p.name.to_lowercase().contains(&query)
+                || p.by.as_ref().is_some_and(|by| by.to_lowercase().contains(&query))
+        })
     }
 
     /// Show more under the playlists or the saved albums.
@@ -331,7 +377,7 @@ impl Shell {
         };
         let Some(next) = next else { return };
         self.stock.lib.busy = true;
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let page = if playlists {
                     core.library_playlists(player, Some(next)).await
@@ -341,7 +387,7 @@ impl Shell {
                 let result = page
                     .map(|page| page_of(&page))
                     .map_err(|failure| library_failure(&failure, display_name(player)));
-                inbox.post(Msg::Library(Answered::More { playlists, result }));
+                inbox.post(Msg::Library(generation, Answered::More { playlists, result }));
             })
         });
     }
@@ -357,6 +403,8 @@ impl Shell {
     }
 
     fn opening(&mut self, what: What) -> u64 {
+        self.stock.track_pages.clear();
+        self.stock.liked_rows.clear();
         self.stock.turn += 1;
         let turn = self.stock.turn;
         self.stock.menu = None;
@@ -379,18 +427,25 @@ impl Shell {
         }
         self.leave_list(pressed);
         self.opening(What::Shelf(shelf));
-        self.more_tracks();
+        self.request_tracks();
     }
 
     /// Reads the next page of the tracks of what is open.
     pub fn more_tracks(&mut self) {
+        if self.stock.open.as_ref().is_some_and(|o| !o.busy && o.next.is_some()) {
+            self.request_tracks();
+        }
+    }
+
+    fn request_tracks(&mut self) {
         let Some(player) = self.lib_player() else { return };
         let Some(open) = self.stock.open.as_mut() else { return };
         let What::Shelf(shelf) = &open.what else { return };
         open.busy = true;
-        let from = if open.hits.is_empty() { None } else { open.next.clone() };
+        open.notice = None;
+        let from = open.next.clone();
         let (turn, id, kind) = (open.turn, shelf.id.clone(), shelf.kind.clone());
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let kind = serde_json::from_value(json!(kind));
                 let result = match kind {
@@ -401,7 +456,7 @@ impl Shell {
                         .map_err(|failure| library_failure(&failure, display_name(player))),
                     Err(error) => Err(error.to_string()),
                 };
-                inbox.post(Msg::Library(Answered::Tracks { turn, result }));
+                inbox.post(Msg::Library(generation, Answered::Tracks { turn, result }));
             })
         });
     }
@@ -412,7 +467,7 @@ impl Shell {
         self.leave_list(pressed);
         let id = who.id.clone();
         let turn = self.opening(What::Artist { who, albums: Vec::new(), loaded: false });
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let result = core
                     .library_artist(player, id)
@@ -425,7 +480,7 @@ impl Shell {
                         (page.top, albums)
                     })
                     .map_err(|failure| library_failure(&failure, display_name(player)));
-                inbox.post(Msg::Library(Answered::Artist { turn, result }));
+                inbox.post(Msg::Library(generation, Answered::Artist { turn, result }));
             })
         });
     }
@@ -466,11 +521,14 @@ impl Shell {
         if ids.is_empty() {
             return;
         }
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 for part in ids.chunks(50) {
                     let Ok(flags) = core.library_liked(player, part.to_vec()).await else { return };
-                    inbox.post(Msg::Library(Answered::Liked { ids: part.to_vec(), flags }));
+                    inbox.post(Msg::Library(
+                        generation,
+                        Answered::Liked { ids: part.to_vec(), flags },
+                    ));
                 }
             })
         });
@@ -484,13 +542,13 @@ impl Shell {
         };
         let want = !self.stock.liked.get(&id).copied().unwrap_or(false);
         self.stock.said = None;
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let result = core
                     .library_like(player, id.clone(), want)
                     .await
                     .map_err(|failure| library_failure(&failure, display_name(player)));
-                inbox.post(Msg::Library(Answered::Like { id, want, result }));
+                inbox.post(Msg::Library(generation, Answered::Like { id, want, result }));
             })
         });
     }
@@ -498,7 +556,7 @@ impl Shell {
     /// The playlists tracks can be added to, once the library was read, in the order the menu
     /// lists them.
     pub fn editable(&self) -> Option<Vec<&Shelf>> {
-        (self.finds.reachable && self.stock.lib.read)
+        (self.finds.reachable && (self.stock.lib.read || !self.stock.lib.playlists.is_empty()))
             .then(|| self.stock.lib.playlists.iter().filter(|shelf| shelf.editable).collect())
     }
 
@@ -515,13 +573,13 @@ impl Shell {
         };
         self.stock.menu = None;
         self.stock.said = None;
-        self.spawn(move |core, inbox| {
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let result = core
                     .library_add(player, playlist, vec![id])
                     .await
                     .map_err(|failure| library_failure(&failure, display_name(player)));
-                inbox.post(Msg::Library(Answered::AddedTo { name: label, result }));
+                inbox.post(Msg::Library(generation, Answered::AddedTo { name: label, result }));
             })
         });
     }
@@ -578,6 +636,9 @@ impl Shell {
             return;
         }
         let Some(open) = self.stock.open.as_mut() else { return };
+        if open.busy {
+            return;
+        }
         self.stock.adding_all = true;
         open.said = Some(words::ADDING_ALL.to_owned());
         let turn = open.turn;
@@ -609,28 +670,44 @@ impl Shell {
                 batches.push((keys, command, used));
             }
         }
-        self.spawn(move |core, inbox| {
+        let pod_turn = self.turn;
+        self.spawn_add(move |core, inbox, generation| {
             Box::pin(async move {
                 let (mut count, mut why) = (0, None);
                 for (keys, command, used) in batches {
                     let size = keys.len();
-                    inbox.post(Msg::Library(Answered::Sending { keys: keys.clone() }));
+                    inbox.post(Msg::Library(generation, Answered::Sending { keys: keys.clone() }));
                     let refused = core.pod_command(command).await.err();
                     let ok = refused.is_none();
                     if let Some(refusal) = refused {
                         let said = serde_json::to_value(&refusal).unwrap_or_default();
                         why = Some(crate::words::refusal(&said));
-                        inbox.post(Msg::Declined(said));
+                        inbox.post(Msg::Declined(pod_turn, said));
                     }
-                    inbox.post(Msg::Added { keys, ok, note_used: ok && used });
+                    inbox.post(Msg::Added { generation, keys, ok, note_used: ok && used });
                     if !ok {
                         break;
                     }
                     count += size;
                 }
-                inbox.post(Msg::Library(Answered::AddedAll { turn, count, total, why }));
+                inbox
+                    .post(Msg::Library(generation, Answered::AddedAll { turn, count, total, why }));
             })
         });
+    }
+
+    fn store_shelves(&mut self, playlists: bool, page: ShelfPage, replace: bool) {
+        let (rows, next) = if playlists {
+            (&mut self.stock.lib.playlists, &mut self.stock.playlists_next)
+        } else {
+            (&mut self.stock.lib.albums, &mut self.stock.albums_next)
+        };
+        if replace {
+            rows.clear();
+        }
+        let mut ids: HashSet<_> = rows.iter().map(|s| s.id.clone()).collect();
+        rows.extend(page.items.into_iter().filter(|s| ids.insert(s.id.clone())));
+        *next = page.next;
     }
 
     /// Takes in an answer.
@@ -639,40 +716,31 @@ impl Shell {
             Answered::Shelves { playlists, result } => {
                 self.stock.reading = self.stock.reading.saturating_sub(1);
                 match result {
-                    Ok(page) if playlists => self.stock.got.0 = Some(page),
-                    Ok(page) => self.stock.got.1 = Some(page),
+                    Ok(page) => self.store_shelves(playlists, page, true),
                     Err(said) => {
                         self.stock.lib.why = Some(said);
                         self.stock.failed = true;
                     }
                 }
                 if self.stock.reading == 0 {
-                    if let (false, (Some(mine), Some(saved))) =
-                        (self.stock.failed, std::mem::take(&mut self.stock.got))
-                    {
-                        self.stock.lib.playlists = mine.items;
-                        self.stock.playlists_next = mine.next;
-                        self.stock.lib.albums = saved.items;
-                        self.stock.albums_next = saved.next;
-                        self.stock.lib.read = true;
-                    }
+                    self.stock.lib.read = !self.stock.failed;
                     self.stock.lib.busy = false;
+                    self.search_more_playlists();
                 }
                 self.sync_more();
             }
             Answered::More { playlists, result } => {
+                self.stock.lib.busy = false;
                 match result {
-                    Ok(page) if playlists => {
-                        self.stock.lib.playlists.extend(page.items);
-                        self.stock.playlists_next = page.next;
-                    }
                     Ok(page) => {
-                        self.stock.lib.albums.extend(page.items);
-                        self.stock.albums_next = page.next;
+                        if !self.stock.failed {
+                            self.stock.lib.why = None;
+                        }
+                        self.store_shelves(playlists, page, false);
+                        self.search_more_playlists();
                     }
                     Err(said) => self.stock.lib.why = Some(said),
                 }
-                self.stock.lib.busy = false;
                 self.sync_more();
             }
             Answered::Tracks { turn, result } => self.take_tracks(turn, result, view),
@@ -696,8 +764,10 @@ impl Shell {
                 self.read_liked(&fresh);
             }
             Answered::Liked { ids, flags } => {
-                for (index, id) in ids.into_iter().enumerate() {
-                    self.stock.liked.insert(id, flags.get(index).copied() == Some(true));
+                // Reads only ask about unknown tracks. A second read can arrive
+                // after the listener has already changed the heart.
+                for (id, flag) in ids.into_iter().zip(flags) {
+                    self.stock.liked.entry(id).or_insert(flag);
                 }
             }
             Answered::Like { id, want, result } => match result {
@@ -743,28 +813,37 @@ impl Shell {
         let Some(open) = self.stock.open.as_mut().filter(|open| open.turn == turn) else {
             return;
         };
-        let before = open.hits.len();
         let mut fresh = Vec::new();
         match result {
-            Ok((items, next)) => {
+            Ok((mut items, next)) => {
+                open.notice = None;
+                if matches!(&open.what, What::Shelf(s) if s.kind == "liked") {
+                    // A new like can shift the page boundary. Playlist copies
+                    // and album sequencing must stay exactly as published.
+                    items.retain(|hit| {
+                        ref_key(hit).is_none_or(|id| self.stock.liked_rows.insert(id))
+                    });
+                }
                 fresh.clone_from(&items);
                 open.hits.extend(items);
-                open.next = next;
+                open.next = next.filter(|cursor| self.stock.track_pages.insert(cursor.clone()));
             }
-            Err(said) => open.notice = Some(said),
+            Err(said) => {
+                open.notice = Some(said);
+                open.said = None;
+            }
         }
         open.busy = false;
-        let (grew, more, failed) =
-            (open.hits.len() > before, open.next.is_some(), open.notice.is_some());
+        let (more, failed) = (open.next.is_some(), open.notice.is_some());
         self.read_liked(&fresh);
         if self.stock.whole != Some(turn) {
             return;
         }
-        // Add all reads on while there is more and the list grows, then adds what is there.
+        // Follow advancing cursors even across a page of unavailable rows.
         if failed {
             self.stock.whole = None;
             self.stock.adding_all = false;
-        } else if more && grew {
+        } else if more {
             self.more_tracks();
         } else {
             self.stock.whole = None;
@@ -781,7 +860,10 @@ impl Shell {
     /// old, so a margin of rows is built each side; a list that was not drawn yet, or is another
     /// one, begins at its top.
     fn seen_rows(&self) -> Option<(usize, usize)> {
-        let at = found::seen::last();
+        self.track_range(&found::seen::last())
+    }
+
+    fn track_range(&self, at: &found::seen::Geometry) -> Option<(usize, usize)> {
         if at.generation != self.results_id() {
             return None;
         }
@@ -789,11 +871,16 @@ impl Shell {
         Some(rows_between(top, bottom, tracks))
     }
 
-    /// The rows of the tracks near the part on show (every row is 56 pixels, so the rest
-    /// stand as space), with the first one's number and how many rows there are.
-    pub fn track_rows(&self, hits: &[Hit], view: &PodView, now: Instant) -> Window {
+    /// Build only the rows near the viewport, leaving space for the rest.
+    pub(crate) fn track_rows_in(
+        &self,
+        hits: &[Hit],
+        view: &PodView,
+        now: Instant,
+        seen: Option<(usize, usize)>,
+    ) -> Window {
         let total = hits.len();
-        let (first, end) = match self.seen_rows() {
+        let (first, end) = match seen {
             Some((first, end)) => (first.saturating_sub(MARGIN_ROWS), end + MARGIN_ROWS),
             None => (0, FIRST_ROWS),
         };
@@ -863,12 +950,19 @@ impl Shell {
     }
 
     /// The body of the panel and the name of what is open.
-    pub fn add_body(&self, view: &PodView, now: Instant) -> (Vec<Part>, Option<String>) {
+    pub fn add_body(
+        &self,
+        view: &PodView,
+        now: Instant,
+        seen: Option<(usize, usize)>,
+    ) -> (Vec<Part>, Option<String>) {
         let cover = |address: &str| self.covers.cover(address);
-        let off = queue_off(view).is_some() || self.stock.adding_all;
+        let off = queue_off(view).is_some()
+            || self.stock.adding_all
+            || self.stock.open.as_ref().is_some_and(|o| o.busy);
         let why = queue_off(view).map(str::to_owned);
         if let Some(open) = &self.stock.open {
-            let rows = self.track_rows(&open.hits, view, now);
+            let rows = self.track_rows_in(&open.hits, view, now, seen);
             return match &open.what {
                 What::Shelf(shelf) => (
                     view::shelf_body(OpenedShelf {
@@ -908,12 +1002,16 @@ impl Shell {
                 why: self.stock.lib.why.clone(),
                 read: self.stock.lib.read,
                 busy: self.stock.lib.busy,
-                playlists: self.stock.lib.playlists.clone(),
+                playlists: self.matching_playlists().cloned().collect(),
                 more_playlists: self.stock.playlists_next.is_some(),
                 albums: self.stock.lib.albums.clone(),
                 more_albums: self.stock.albums_next.is_some(),
             };
-            let mut parts = view::library_body(&lib, &cover);
+            let mut parts = if self.stock.filter.text.trim().is_empty() {
+                view::library_body(&lib, &cover)
+            } else {
+                view::playlist_results(&lib, &cover)
+            };
             self.fade_shelves(&mut parts, now);
             return (parts, None);
         }
@@ -921,7 +1019,7 @@ impl Shell {
         let results = Results {
             status: self.finds.status(),
             shown: self.finds.notice.is_none() && self.finds.hits.is_some(),
-            rows: self.track_rows(hits, view, now),
+            rows: self.track_rows_in(hits, view, now, seen),
             albums: self.finds.albums.clone(),
             artists: self.finds.artists.clone(),
             stale: self.finds.stale(),
@@ -942,26 +1040,60 @@ impl Shell {
         }
     }
 
-    /// Asks for the covers of what is on show: the tracks and the shelves.
-    pub fn want_library_covers(&mut self) {
+    /// Move the last measured row positions by this frame's scroll delta.
+    /// The same rows need both controls and artwork, even on a jump to End.
+    pub fn prepare_library(&mut self, frame: &orca_ui::window::Frame) -> Option<(usize, usize)> {
         let player = self.pod_player();
+        let mut geometry = found::seen::last();
+        let (offset, _) = frame.scroll_of(key(REGION));
+        if let Some(previous) = geometry.offset()
+            && let Some(top) = &mut geometry.tracks
+        {
+            *top += previous - offset;
+        }
+        let seen = self.track_range(&geometry);
+        for address in self.library_artwork(seen, offset) {
+            self.covers.want(&self.core, &self.inbox, &address, player);
+        }
+        seen
+    }
+
+    pub(crate) fn library_artwork(&self, seen: Option<(usize, usize)>, offset: f32) -> Vec<String> {
         let mut addresses: Vec<String> = Vec::new();
         let hits = self.shown_hits();
-        addresses.extend(hits.iter().take(48).filter_map(|hit| hit.artwork.clone()));
-        let shelves: Vec<&Shelf> = match &self.stock.open {
-            Some(Open { what: What::Artist { albums, .. }, .. }) => albums.iter().collect(),
-            Some(_) => Vec::new(),
-            None if self.add_tab == Tab::Search => self.finds.albums.iter().collect(),
-            None => self.stock.lib.playlists.iter().chain(&self.stock.lib.albums).collect(),
+        // Move the prefetch window with the list. Keep a margin above it on a reverse scroll.
+        let start = seen.map_or(0, |(first, _)| first.saturating_sub(MARGIN_ROWS));
+        addresses.extend(hits.iter().skip(start).take(48).filter_map(|hit| hit.artwork.clone()));
+        if self.stock.open.is_none()
+            && self.add_tab == Tab::Library
+            && !self.stock.filter.text.trim().is_empty()
+        {
+            let start = ((offset / ROW_HEIGHT) as usize).saturating_sub(16);
+            return self
+                .matching_playlists()
+                .skip(start)
+                .take(96)
+                .filter_map(|s| s.artwork.clone())
+                .collect();
+        }
+        let (first, second, start): (&[Shelf], &[Shelf], usize) = match &self.stock.open {
+            Some(Open { what: What::Artist { albums, .. }, .. }) => (albums, &[], 0),
+            Some(_) => (&[], &[], 0),
+            None if self.add_tab == Tab::Search => (&self.finds.albums, &[], 0),
+            None => {
+                // The offset includes Liked Songs, headings and Show more between shelves.
+                let start = ((offset / ROW_HEIGHT) as usize).saturating_sub(16);
+                (&self.stock.lib.playlists, &self.stock.lib.albums, start)
+            }
         };
-        addresses.extend(shelves.iter().take(96).filter_map(|shelf| shelf.artwork.clone()));
+        addresses.extend(
+            first.iter().chain(second).skip(start).take(96).filter_map(|s| s.artwork.clone()),
+        );
         if self.stock.open.is_none() && self.add_tab == Tab::Search {
             addresses
                 .extend(self.finds.artists.iter().take(48).filter_map(|who| who.artwork.clone()));
         }
-        for address in addresses {
-            self.covers.want(&self.core, &self.inbox, &address, player);
-        }
+        addresses
     }
 
     /// A press anywhere else than on the open menu or its button closes the menu, as a popover
@@ -982,9 +1114,18 @@ impl Shell {
     /// heart or the way into a playlist. Whether the key was one of theirs.
     pub fn library_keys(&mut self, pressed: Key, view: &PodView) -> bool {
         self.dismiss_menu(Some(pressed));
+        if pressed == keys::REFRESH_LIBRARY {
+            if !self.stock.lib.busy {
+                self.stock.lib.read = false;
+                self.read_library();
+                self.out.push(Command::ScrollTo(key(REGION), 0.0));
+            }
+            return true;
+        }
         if pressed == keys::LIBRARY {
             self.add_tab = Tab::Library;
             self.read_library();
+            self.search_more_playlists();
             return true;
         }
         if pressed == keys::ALL {
@@ -1011,12 +1152,15 @@ impl Shell {
                 self.stock.menu = if self.stock.menu == Some(index) { None } else { Some(index) };
                 return true;
             }
-            for name in 0..self.editable().map_or(0, |list| list.len()) {
-                if pressed == orca_interface::screens::pod::add::item_key(index, name) {
-                    self.add_to(index, name);
-                    return true;
-                }
-            }
+        }
+        // Only the open row owns playlist actions. A queued press from a
+        // dismissed menu must not select a replacement track at that index.
+        if let Some(row) = self.stock.menu
+            && let Some(name) = (0..self.editable().map_or(0, |list| list.len()))
+                .find(|name| pressed == orca_interface::screens::pod::add::item_key(row, *name))
+        {
+            self.add_to(row, name);
+            return true;
         }
         self.shelf_keys(pressed)
     }
@@ -1032,7 +1176,11 @@ impl Shell {
         let from = |list: &[Shelf], base: Key| {
             (0..list.len()).find(|i| pressed == sub(base, *i as u64)).map(|i| list[i].clone())
         };
-        let found = from(&self.stock.lib.playlists, keys::PLAYLISTS)
+        let found = self
+            .matching_playlists()
+            .enumerate()
+            .find(|(i, _)| pressed == sub(keys::PLAYLISTS, *i as u64))
+            .map(|(_, shelf)| shelf.clone())
             .or_else(|| from(&self.stock.lib.albums, keys::ALBUMS))
             .or_else(|| from(&self.finds.albums, keys::FOUND_ALBUMS))
             .or_else(|| match &self.stock.open {

@@ -8,6 +8,13 @@ use orca_ui::sk;
 pub fn decode(bytes: &[u8]) -> Option<(i32, i32, Vec<u8>)> {
     let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).ok()?;
     let (w, h) = decoder.dimensions();
+    // A compressed profile picture can describe a much larger canvas. Bound
+    // both the final RGBA image and the decoder's working allocation.
+    const MAX_BYTES: usize = 64 * 1024 * 1024;
+    decoder.set_memory_limit(MAX_BYTES);
+    if u64::from(w) * u64::from(h) > (MAX_BYTES / 4) as u64 {
+        return None;
+    }
     let mut data = vec![0; decoder.output_buffer_size()?];
     decoder.read_image(&mut data).ok()?;
     let rgba = if decoder.has_alpha() {

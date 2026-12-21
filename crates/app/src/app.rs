@@ -22,6 +22,8 @@ use crate::accounts::{self, Accounts};
 use crate::discord::{self, Discord};
 use crate::event::Bus;
 use crate::friends::{self, Friends};
+use crate::liminal::Liminal;
+use crate::lyrics::{self, Lyrics};
 use crate::pod::{self, Pods};
 use crate::skymap::{self, SkyMaps};
 use crate::startup::{FailedStep, Next, Snapshot, Stage, Tracker};
@@ -125,10 +127,12 @@ struct Parts {
     friends: Friends,
     accounts: Accounts,
     discord: Discord,
+    liminal: Liminal,
     updates: Updates,
     webcontrol: WebControl,
     shortened: short_link::Shortened,
     skymaps: SkyMaps,
+    lyrics: Lyrics,
     opened_link: Mutex<Option<String>>,
     tracker: Mutex<Tracker>,
     changed: Condvar,
@@ -169,23 +173,41 @@ const MAX_NOTICES_BYTES: u64 = 4 * 1024 * 1024;
 /// The few addresses outside Orca the page may open, by name: the artist of the picture in the
 /// intro, and a new email to Orca's support. Anything else is refused, so a page can never open
 /// an address of its own choosing.
-const PAGES: &[(&str, &str)] =
-    &[("artist", "https://sobakazmiy.bsky.social"), ("support", "mailto:orca@watchthelight.org")];
+const PAGES: &[(&str, &str)] = &[
+    ("artist", "https://sobakazmiy.bsky.social"),
+    ("support", "mailto:orca@watchthelight.org"),
+    ("sponsor", "https://github.com/sponsors/watchthelight"),
+];
 
 impl App {
     /// Builds the shell's state. No window is made, nothing is started: see
     /// [`Self::start_services`] and [`Self::start_background_work`]. `runtime` is the one the
     /// shell's tasks run on.
     pub fn new(host: Arc<dyn Host>, runtime: Handle, config: Config) -> Self {
+        let bus = Bus::new();
+        // The lyrics tell the bus when they change, and look at every view of the Pod. They
+        // are off until the listener turns them on, and off they send nothing.
+        let told = bus.clone();
+        let lyrics = Lyrics::new(Arc::new(lyrics::Http::default()), move |update| {
+            told.emit(Event::Lyrics(Box::new(update)));
+        });
+        let watching = (lyrics.clone(), runtime.clone());
+        bus.on_event(move |event| {
+            if let Event::PodView(view) = event {
+                watching.0.on_view(view, &watching.1);
+            }
+        });
         Self(Arc::new(Parts {
             host,
             runtime,
-            bus: Bus::new(),
+            bus: bus.clone(),
+            lyrics,
             config,
             pods: Pods::default(),
             friends: Friends::default(),
             accounts: Accounts::open(config.quiet_accounts),
             discord: Discord::default(),
+            liminal: Liminal::new(move || bus.emit(Event::Liminal)),
             updates: Updates::default(),
             webcontrol: WebControl::new(),
             shortened: short_link::Shortened::default(),
@@ -272,8 +294,13 @@ impl App {
     /// from setup, once, on the first start.
     pub fn start_services(&self) {
         self.0.friends.open(self);
+        // Reads the lyrics switch from the data folder. Nothing is asked of anyone for it.
+        if let Some(folder) = pod::cache_folder(self) {
+            self.0.lyrics.open(folder);
+        }
         self.spawn(friends::run(self.clone()));
         self.0.discord.start(&self.0.runtime);
+        self.start_liminal();
     }
 
     /// Starts the work that is not a window's: taking off the mute an earlier run left, the
@@ -578,6 +605,11 @@ impl App {
         players::restart(player).await
     }
 
+    /// Allow manual Spotify queue entries to move into the current Pod.
+    pub fn set_spotify_queue(&self, enabled: bool) {
+        self.0.pods.spotify_queue.send_replace(enabled);
+    }
+
     /// `pod_create`.
     pub async fn pod_create(
         &self,
@@ -601,7 +633,10 @@ impl App {
 
     /// `pod_command`: everything the page asks of its Pod goes through here. The engine answers
     /// each request, and a refusal comes back with its reason.
-    pub async fn pod_command(&self, command: orca_engine::Command) -> Result<(), Refusal> {
+    pub async fn pod_command(&self, mut command: Command) -> Result<(), Refusal> {
+        if let Command::Rename { name } = &mut command {
+            *name = self.profile_name(name);
+        }
         self.0.pods.command(command).await
     }
 
@@ -807,7 +842,7 @@ impl App {
         self.0.friends.listed().await
     }
 
-    /// `listed_ask`: the invitation of a listed Pod. Joining with it asks the host.
+    /// `listed_ask`: the invitation of a listed Pod. The host chooses whether to approve joins.
     pub async fn listed_ask(&self, host: String) -> Result<String, String> {
         self.0.friends.ask_to_join(&host).await
     }
@@ -993,17 +1028,43 @@ impl App {
     pub fn avatar_save(&self, source: &str, bytes: &[u8]) -> Result<(), String> {
         let source = avatar::Source::parse(source)
             .ok_or_else(|| "the source is spotify, tidal or discord".to_owned())?;
-        avatar::save(self, source, bytes)
+        avatar::save(self, source, bytes)?;
+        if source != avatar::Source::Liminal {
+            self.0.liminal.clear_window_picture();
+        }
+        Ok(())
     }
 
     /// `avatar_get`: the kept picture and the service it came from, or nothing.
     pub fn avatar_get(&self) -> Option<avatar::Saved> {
+        if let Some(bytes) = self.0.liminal.window_picture() {
+            return Some(avatar::Saved {
+                source: Some(avatar::Source::Liminal),
+                bytes: bytes.to_vec(),
+            });
+        }
         avatar::get(self)
+    }
+
+    /// A private picture lasts only for the signed-in window that supplied it.
+    pub fn liminal_window_picture(&self, session: u64, picture: Option<&[u8]>) -> bool {
+        if picture.is_some_and(|bytes| avatar::check(bytes).is_err()) {
+            return false;
+        }
+        self.0.liminal.set_window_picture(session, picture)
+    }
+
+    /// `avatar_restore_own`: a Liminal member's picture was kept for the listener; their own
+    /// comes back, or none. Whether the kept picture changed.
+    pub fn avatar_restore_own(&self) -> Result<bool, String> {
+        avatar::restore_own(self)
     }
 
     /// `avatar_clear`: removes the kept picture.
     pub fn avatar_clear(&self) -> Result<(), String> {
-        avatar::clear(self)
+        avatar::clear(self)?;
+        self.0.liminal.clear_window_picture();
+        Ok(())
     }
 
     /// `log_page`: a line from the page for Orca's log: an error the page caught, mostly. Cut to
@@ -1045,6 +1106,19 @@ impl App {
         diag::crash_forget(id);
     }
 
+    /// `lyrics_state`: whether the synced lyrics are on, and what the panel shows now.
+    pub fn lyrics_state(&self) -> lyrics::Update {
+        self.0.lyrics.update()
+    }
+
+    /// `lyrics_set`: turns the synced lyrics on or off (off unless the listener turned them on,
+    /// docs/decisions/0029). On, this copy asks lrclib.net for the current track's lyrics, and
+    /// for each track after it. Off, it asks for nothing and drops what it held.
+    pub async fn lyrics_set(&self, on: bool) {
+        let view = if on { self.pod_view().await } else { None };
+        self.0.lyrics.set_on(on, view.as_ref(), &self.0.runtime);
+    }
+
     /// `usage_state`: whether the usage counts are on, and what the next report would hold.
     pub fn usage_state(&self) -> diag::UsageState {
         diag::usage_state()
@@ -1070,6 +1144,85 @@ impl App {
     /// `discord_set`: Orca in Discord's activity status (discord.rs): what the page wants shown.
     pub fn discord_set(&self, on: bool, pod: Option<(u8, u8)>) {
         self.0.discord.set(discord::Wanted { on, pod });
+    }
+
+    /// Starts the Liminal sync's worker. It reads nothing until a profile is connected.
+    /// [`Self::start_services`] calls it; a run that wants only this worker (the live check of the
+    /// co-fronting picture) calls it alone. Once.
+    pub fn start_liminal(&self) {
+        let folder = self.0.host.data_dir().map(|dir| dir.join("liminal"));
+        match crate::liminal::Reader::new(folder.clone()) {
+            Ok(reader) => self.0.liminal.start(
+                &self.0.runtime,
+                reader,
+                folder,
+                Arc::new(crate::liminal::OrcaWindow),
+            ),
+            Err(_) => log::warn!(target: "orca::liminal", "the Liminal sync could not start"),
+        }
+    }
+
+    /// `liminal_connect`: the public Liminal profile named by `username` is followed (or none,
+    /// with `None`). The address is read by [`crate::liminal::parse_profile_url`] first.
+    pub fn liminal_connect(&self, username: Option<&str>) {
+        self.0.liminal.connect(username);
+    }
+
+    /// `liminal_sign_in`: Liminal's own window is read from now on (it is opened by
+    /// [`Self::liminal_open_window`]). The listener signs in in the window, not in Orca.
+    pub fn liminal_sign_in(&self) {
+        self.0.liminal.sign_in();
+    }
+
+    /// Ask Chrome for this session only, after the listener chooses it.
+    pub fn liminal_use_chrome(&self) {
+        self.0.liminal.use_chrome();
+    }
+
+    /// `liminal_open_window`: opens Liminal's own window (Edge, a profile of Orca's, a port on
+    /// the loopback address). A copy run for tests and the laboratory (`quiet_accounts`) opens
+    /// no window.
+    pub async fn liminal_open_window(&self) -> Result<(), String> {
+        if self.0.config.quiet_accounts {
+            return Ok(());
+        }
+        // A window that is open, minimized since the listener signed in, is brought back.
+        if orca_players::attach::liminal_window::show().await.is_ok() {
+            return Ok(());
+        }
+        orca_players::open_liminal_window().await.map_err(|error| error.to_string())
+    }
+
+    /// `liminal_sign_out`: Orca stops reading the window. Nothing of the window is cleared.
+    pub fn liminal_sign_out(&self) {
+        self.0.liminal.sign_out();
+    }
+
+    /// `liminal_state`: what the Liminal sync knows now.
+    pub fn liminal_state(&self) -> crate::liminal::State {
+        self.0.liminal.state()
+    }
+
+    /// Resolve the name at the point of use. A join may have waited for an invitation.
+    pub fn profile_name(&self, own: &str) -> String {
+        self.0.liminal.shared_name().unwrap_or_else(|| own.to_owned())
+    }
+
+    /// Use the fronting members' names from this reading, or None to stop sharing.
+    /// Returns whether the name changed.
+    pub fn liminal_share_name(&self, version: Option<u64>) -> bool {
+        self.0.liminal.set_shared_name(version)
+    }
+
+    /// `liminal_hold`: a picture of a system as if it had been read, for tests and the
+    /// laboratory.
+    pub fn liminal_hold(&self, snapshot: crate::liminal::Snapshot) {
+        self.0.liminal.hold(snapshot);
+    }
+
+    /// `liminal_picture`: the bytes of a Liminal member's picture, the original.
+    pub async fn liminal_picture(&self, address: &str) -> Result<Vec<u8>, String> {
+        self.0.liminal.picture(address).await.map_err(|_| "liminal picture".to_owned())
     }
 
     /// `discord_state`: whether this copy can show Orca in Discord, and whether Discord has it
@@ -1195,5 +1348,16 @@ fn picture_failure(error: orca_catalog::PictureError) -> String {
         PictureError::NoPicture => "no_picture".to_owned(),
         PictureError::PlayerClosed => "player_closed".to_owned(),
         PictureError::Network(why) => format!("network: {why}"),
+    }
+}
+
+#[cfg(test)]
+mod pages {
+    use super::PAGES;
+
+    #[test]
+    fn sponsor_opens_watchthelights_sponsors_page() {
+        let found = PAGES.iter().find(|(name, _)| *name == "sponsor").map(|(_, address)| *address);
+        assert_eq!(found, Some("https://github.com/sponsors/watchthelight"));
     }
 }

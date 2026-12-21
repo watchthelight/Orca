@@ -1,0 +1,30 @@
+{
+  "looks": {
+    "passive": "Mission Control",
+    "blending": "Blended",
+    "fronting": "Captain",
+    "near-front": "Passenger",
+    "co-conscious": "Commander"
+  },
+  "others": 0,
+  "enabled": true,
+  "profile": {
+    "username": "geministarlights",
+    "avatar_url": "https://media.liminaldid.com/fixture-system.webp",
+    "banner_url": "",
+    "system_name": "A Stellar Constellation",
+    "accent_color": "#acc1ea",
+    "display_name": "Gemini"
+  },
+  "fronters": [
+    {
+      "id": "00000000-0000-4000-8000-b30000000003",
+      "name": "Sage",
+      "color": "#d9b9f9",
+      "since": "2026-12-16T12:42:31.749+00:00",
+      "pronouns": "",
+      "avatar_url": "https://media.liminaldid.com/fixture-003.webp",
+      "presence_type": "fronting"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 //! How an avatar shows a person's picture (widgets.rs, `avatar_face`), as ui/Avatar.svelte of
 //! 2.5.6 does: a picture that comes after the disc fades in over the bare disc, linear over
 //! `motion::duration::STATE`; one that is there from the start is simply there; one that
-//! replaces another, or goes away, is a cut. `away` dims the whole of it.
+//! replaces another, or goes away, cross-fades (0027). `away` dims the whole of it.
 
 use std::time::{Duration, Instant};
 
@@ -89,25 +89,29 @@ fn a_picture_that_comes_later_fades_in_linearly_over_the_state_time() {
 }
 
 #[test]
-fn a_picture_that_replaces_another_is_a_cut() {
+fn a_picture_that_replaces_another_cross_fades_with_the_old_one_whole_beneath() {
+    // Since 2026-12-17 (docs/decisions/0027-liminal-profile-sync.md, "Co-fronting picture") a
+    // changed picture is a cross-fade, not the cut 2.5.6 makes; tests/avatar_fade.rs has the rest.
     let fonts = Fonts::new().expect("fonts");
     let (mut tweens, start) = (Tweens::default(), Instant::now());
     let (a, b) = (picture(200), picture(20));
     frame_of(&fonts, &mut tweens, start, 0, "face-swap", Some(&a), false);
     let after = frame_of(&fonts, &mut tweens, start, 10, "face-swap", Some(&b), false);
-    assert_eq!(face(&after), Some(1.0));
-    assert_eq!(after.children.len(), 2, "one disc and one picture, nothing kept beneath");
+    assert_eq!(face(&after), Some(1.0), "the old picture, whole");
+    assert_eq!(after.children.len(), 3, "the disc, the old picture and the new one fading in");
 }
 
 #[test]
-fn a_picture_that_goes_away_is_a_cut_to_the_letter() {
+fn a_picture_that_goes_away_fades_out_over_the_letter() {
     let fonts = Fonts::new().expect("fonts");
     let (mut tweens, start) = (Tweens::default(), Instant::now());
     let a = picture(200);
     frame_of(&fonts, &mut tweens, start, 0, "face-gone", Some(&a), false);
     let after = frame_of(&fonts, &mut tweens, start, 10, "face-gone", None, false);
-    assert_eq!(face(&after), None);
-    assert!(after.children.is_empty(), "the disc itself, with its letter");
+    assert!(face(&after).is_some_and(|o| o > 0.5), "still there, fading out");
+    let done =
+        frame_of(&fonts, &mut tweens, start, 10 + u64::from(STATE) + 20, "face-gone", None, false);
+    assert!(done.children.is_empty(), "the disc itself, with its letter");
 }
 
 #[test]

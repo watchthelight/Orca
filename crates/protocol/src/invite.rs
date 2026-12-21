@@ -426,7 +426,7 @@ pub const MAX_LINK_CHARS: usize = 300;
 /// An invitation in either strength.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Invitation {
-    /// A code. The host confirms the guest by hand.
+    /// A code exchanged for a one-time pass.
     Code(Code),
     /// A ticket with a strong secret.
     Ticket(Ticket),

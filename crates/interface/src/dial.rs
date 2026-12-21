@@ -43,19 +43,19 @@ pub fn shortest(from: f64, to: f64) -> f64 {
 const EVEN_LATITUDE: f64 = 40.0;
 
 /// The sun's elevation through one day: a real place's, minute by minute, or the even day's.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 enum Path {
     Even,
     /// The elevation at every whole minute of the clock's day, 0 to 1440, and what gives the
     /// elevation between them.
     Real {
         place: (f64, f64),
-        midnight: Vec<i64>,
+        midnight: std::rc::Rc<[i64]>,
     },
 }
 
 /// One day of the sun, as the dial shows it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Day {
     path: Path,
     /// When the sun comes over the horizon, in minutes after midnight. None where it does not.
@@ -110,7 +110,7 @@ pub fn even_day() -> Day {
 /// computer's clock shows a whole minute of that day, 0 to 1440; the clock belongs to the
 /// caller, so that the time zone and its skipped and repeated hours are Windows' own.
 pub fn day_of(place: (f64, f64), clock: impl Fn(u32) -> i64) -> Day {
-    let midnight: Vec<i64> = (0..=DAY_MIN as u32).map(clock).collect();
+    let midnight: std::rc::Rc<[i64]> = (0..=DAY_MIN as u32).map(clock).collect();
     let mut day =
         Day { path: Path::Real { place, midnight }, rise: None, set: None, still: DAY_MIN / 2.0 };
     let (mut rise, mut set, mut still) = (None, None, None);

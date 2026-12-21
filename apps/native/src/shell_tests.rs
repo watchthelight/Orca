@@ -34,10 +34,41 @@ impl Host for Bare {
 }
 
 fn shell() -> Shell {
+    shell_with_store(Store::memory())
+}
+
+fn shell_with_store(store: Store) -> Shell {
     let config = Config { launched: Instant::now(), quiet_accounts: true };
     let core = App::new(Arc::new(Bare), Handle::current(), config);
     let marks = Arc::new(Marks::new(Instant::now()));
-    Shell::new(core, Arc::new(Inbox::default()), Store::memory(), Dev::default(), marks)
+    Shell::new(core, Arc::new(Inbox::default()), store, Dev::default(), marks)
+}
+
+#[tokio::test]
+async fn discord_counts_seats_while_open_or_away_and_drops_the_count_on_leave() {
+    let mut shell = shell();
+    shell.set_discord(true);
+    assert_eq!(shell.last_discord, Some((true, None)));
+    shell.open = true;
+    shell.take_view(fixture("host-asking"));
+    shell.drain();
+    assert_eq!(shell.last_discord, Some((true, Some((1, 8)))), "a request is not a seat");
+    let mut view = fixture("playing");
+    let mut second = view.guests[0].clone();
+    second.id = 2;
+    view.guests.push(second);
+    shell.take_view(view);
+    shell.drain();
+    assert_eq!(shell.last_discord, Some((true, Some((3, 8)))));
+    shell.take_view(fixture("away-guest"));
+    shell.drain();
+    assert_eq!(shell.last_discord, Some((true, Some((2, 8)))));
+    shell.set_discord(false);
+    assert_eq!(shell.last_discord, Some((false, Some((2, 8)))));
+    shell.set_discord(true);
+    shell.leave(Screen::Home, false);
+    shell.drain();
+    assert_eq!(shell.last_discord, Some((true, None)));
 }
 
 #[tokio::test]
@@ -225,7 +256,87 @@ async fn a_sync_slider_keeps_to_its_step_from_its_least() {
     });
     shell.slide_to(keys::THRESHOLD, 0.4, false);
     let held = shell.draft.map(|(tuning, _)| tuning.threshold_ms);
-    assert_eq!(held, Some(60.0), "40 of 100 from 10 is 50, the nearest step from 10 is 60");
+    assert_eq!(held, Some(60), "40 of 100 from 10 is 50, the nearest step from 10 is 60");
+}
+
+#[tokio::test]
+async fn manual_offset_survives_immediate_resync_and_rapid_edits() {
+    use orca_engine::Command::{Resync, Tuning};
+    use orca_interface::screens::pod::sync::keys;
+    use orca_ui::anim::sub;
+    use winit::keyboard::NamedKey;
+    let mut shell = shell();
+    shell.open = true;
+    let view = fixture("playing");
+    shell.take_view(view.clone());
+    shell.read_presets();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    shell.sync_commands = Some(tx);
+    shell.slide_to(keys::OFFSET, 0.525, false);
+    assert!(rx.try_recv().is_err());
+    shell.slide_to(keys::OFFSET, 0.525, true);
+    assert!(shell.sync_keys(keys::RESYNC, &view));
+    let next = |rx: &mut tokio::sync::mpsc::UnboundedReceiver<orca_engine::Command>| {
+        let Tuning { tuning } = rx.try_recv().expect("command") else { panic!("expected tuning") };
+        tuning
+    };
+    assert_eq!(next(&mut rx).offset_ms, 50);
+    assert!(matches!(rx.try_recv(), Ok(Resync)));
+    shell.slide_to(keys::OFFSET, 0.475, true);
+    assert_eq!(next(&mut rx).offset_ms, -50);
+    for expected in [-45, -40] {
+        assert!(shell.sync_slider_key(keys::OFFSET, NamedKey::ArrowRight));
+        assert_eq!(next(&mut rx).offset_ms, expected);
+    }
+    assert!(shell.sync_keys(sub(keys::PRESET, 1), &view));
+    let precision = next(&mut rx);
+    assert_eq!(precision.offset_ms, -40);
+    assert_eq!(precision.threshold_ms, shell.core.sync_presets().precision.threshold_ms);
+    shell.slide_to(keys::INTERVAL, 0.5, true);
+    let interval = next(&mut rx);
+    assert_eq!((interval.offset_ms, interval.cooldown_ms), (-40, 30500));
+    assert!(shell.sync_keys(keys::RESTORE, &view));
+    assert_eq!(next(&mut rx), shell.core.sync_presets().balanced);
+    shell.session_close();
+    assert!(shell.draft.is_none() && rx.is_closed());
+}
+
+#[tokio::test]
+async fn a_nested_settings_page_blurs_in_and_the_old_page_is_inert() {
+    use orca_interface::screens::{settings::Pane, settings_panes::Inner};
+    use orca_ui::anim::Tweens;
+    use orca_ui::text::Fonts;
+    use orca_ui::window::{App, Frame};
+    let mut shell = shell();
+    shell.intro_owed = crate::store::Owed::None;
+    shell.screen = Screen::Settings;
+    shell.settings_pane = Pane::Help;
+    let fonts = Fonts::new().expect("the shipped fonts are read");
+    let mut tweens = Tweens::default();
+    let mut commands = Vec::new();
+    let start = Instant::now();
+    for (ms, page) in [
+        (0, None),
+        (1, Some(Inner::Terms)),
+        (21, Some(Inner::Terms)),
+        (201, Some(Inner::Terms)),
+        (202, None),
+        (222, None),
+    ] {
+        shell.more.beyond.inner = page;
+        tweens.frame(start + std::time::Duration::from_millis(ms));
+        let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+        let mut root = shell.view(&mut frame);
+        let column = crate::router::find_mut(&mut root, "settings-column").expect("pages");
+        if matches!(ms, 21 | 222) {
+            assert_eq!(column.children.len(), 2);
+            assert!(column.children[0].item.inert);
+            assert!(column.children[1].item.look.blur > 0.0);
+        } else if matches!(ms, 0 | 201) {
+            assert_eq!(column.children.len(), 1);
+        }
+        assert_eq!(shell.more.beyond.inner, page);
+    }
 }
 
 #[tokio::test]
@@ -275,16 +386,15 @@ async fn a_look_that_finds_what_the_window_holds_leaves_the_window_as_it_is() {
 // The add panel's library: the answers are made up, and nothing asks a service or a player.
 
 fn spotify_shell() -> Shell {
-    use orca_app::pod::Reach;
-    use orca_protocol::ProviderKind;
+    library_shell(orca_protocol::ProviderKind::Spotify)
+}
+
+fn library_shell(provider: orca_protocol::ProviderKind) -> Shell {
     let mut shell = shell();
     shell.open = true;
     shell.panel = Some(orca_interface::screens::pod::Panel::Add);
-    shell.finds.reach = Some(Reach {
-        provider: ProviderKind::Spotify,
-        search: Some(ProviderKind::Spotify),
-        lookup: true,
-    });
+    shell.finds.reach =
+        Some(orca_app::pod::Reach { provider, search: Some(provider), lookup: true });
     shell.finds.reach_read = true;
     shell.finds.reachable = true;
     shell
@@ -338,10 +448,64 @@ async fn the_library_tab_fills_when_both_first_pages_are_in_and_not_before() {
         None,
     );
     assert!(shell.stock.lib.read && !shell.stock.lib.busy);
-    let (body, opened) = shell.add_body(&view, now);
+    let (body, opened) = shell.add_body(&view, now, None);
     assert_eq!(opened, None);
     let more = body.iter().filter(|part| matches!(part, Part::More { .. })).count();
     assert_eq!(more, 1, "Show more under the albums, which have a next page");
+}
+
+#[tokio::test]
+async fn playlist_filter_fetches_later_pages_and_opens_the_matching_id() {
+    use crate::library::{Answered, What};
+    use orca_interface::screens::pod::add::{Tab, keys};
+    use orca_interface::screens::pod::found::Part;
+    let mut shell = spotify_shell();
+    shell.add_tab = Tab::Library;
+    shell.stock.set_reading(2);
+    shell.stock.filter.text = "  nIgHt ".into();
+    shell.take_library(
+        Answered::Shelves { playlists: true, result: Ok(page(&["Day"], Some("50"))) },
+        None,
+    );
+    shell.take_library(Answered::Shelves { playlists: false, result: Ok(page(&[], None)) }, None);
+    assert!(shell.stock.lib.busy);
+    shell.take_library(
+        Answered::More { playlists: true, result: Ok(page(&["Day", "Night"], Some("50"))) },
+        None,
+    );
+    assert!(!shell.stock.lib.busy, "repeated cursor");
+    assert_eq!(shell.stock.lib.playlists.len(), 2);
+    let view = fixture("playing");
+    let (parts, _) = shell.add_body(&view, Instant::now(), None);
+    let Part::Shelves { rows, .. } = &parts[0] else { panic!("search rows") };
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "Night");
+    assert!(shell.library_keys(orca_ui::anim::sub(keys::PLAYLISTS, 0), &view));
+    let What::Shelf(shelf) = &shell.stock.open.as_ref().expect("opened").what else {
+        panic!("playlist")
+    };
+    assert_eq!(shelf.id, "Night");
+    assert!(shell.add_search.text.is_empty());
+}
+
+#[tokio::test]
+async fn library_refresh_replaces_old_playlists_and_keeps_the_filter() {
+    use crate::library::Answered;
+    use orca_interface::screens::pod::add::{Tab, keys};
+    let mut shell = spotify_shell();
+    shell.add_tab = Tab::Library;
+    shell.stock.filter.text = "new".into();
+    shell.stock.lib.read = true;
+    shell.stock.lib.playlists = page(&["Old"], None).items;
+    assert!(shell.library_keys(keys::REFRESH_LIBRARY, &fixture("playing")));
+    assert!(shell.stock.lib.busy);
+    shell.take_library(
+        Answered::Shelves { playlists: true, result: Ok(page(&["New"], None)) },
+        None,
+    );
+    shell.take_library(Answered::Shelves { playlists: false, result: Ok(page(&[], None)) }, None);
+    assert_eq!(shell.stock.lib.playlists[0].name, "New");
+    assert_eq!(shell.stock.filter.text, "new");
 }
 
 #[tokio::test]
@@ -357,6 +521,7 @@ async fn a_failed_first_page_says_why_and_leaves_the_library_unread() {
     );
     assert!(!shell.stock.lib.read && !shell.stock.lib.busy);
     assert_eq!(shell.stock.lib.why.as_deref(), Some("Spotify refused the request."));
+    assert_eq!(shell.stock.lib.playlists[0].name, "P", "a failed album read keeps playlists");
 }
 
 #[tokio::test]
@@ -387,6 +552,139 @@ async fn an_opened_list_takes_its_pages_and_drops_an_answer_for_one_that_was_lef
     let open = shell.stock.open.as_ref();
     assert!(open.is_some_and(|open| open.hits.len() == 1 && !open.busy));
     assert_eq!(shell.shown_hits().len(), 1);
+}
+
+#[tokio::test]
+async fn spotify_library_overlapping_pages_preserve_playlist_repeats() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::library::Shelf;
+    let mut shell = spotify_shell();
+    shell.finds.reachable = false;
+    for playlists in [false, true] {
+        shell.take_library(
+            Answered::Shelves { playlists, result: Ok(page(&["a", "a", "b"], Some("50"))) },
+            None,
+        );
+        shell.take_library(
+            Answered::More { playlists, result: Ok(page(&["b", "c", "c"], None)) },
+            None,
+        );
+        let shelves = if playlists { &shell.stock.lib.playlists } else { &shell.stock.lib.albums };
+        assert_eq!(shelves.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
+    }
+    for (kind, expected) in [("liked", 3), ("playlist", 4)] {
+        shell.stock.open = Some(Open {
+            turn: 1,
+            what: What::Shelf(Shelf { kind: kind.into(), ..Shelf::default() }),
+            hits: vec![],
+            next: None,
+            busy: true,
+            notice: None,
+            said: None,
+        });
+        shell.take_library(
+            Answered::Tracks {
+                turn: 1,
+                result: Ok((vec![made_hit("a", "Same"), made_hit("b", "Same")], Some("50".into()))),
+            },
+            None,
+        );
+        shell.take_library(
+            Answered::Tracks {
+                turn: 1,
+                result: Ok((vec![made_hit("b", "Same"), made_hit("c", "Same")], None)),
+            },
+            None,
+        );
+        assert_eq!(shell.shown_hits().len(), expected);
+    }
+}
+
+#[tokio::test]
+async fn spotify_library_skips_unavailable_pages_without_restarting_or_repeating() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::library::Shelf;
+    let mut shell = spotify_shell();
+    shell.finds.reachable = false;
+    shell.stock.open = Some(Open {
+        turn: 9,
+        what: What::Shelf(Shelf { kind: "playlist".into(), ..Shelf::default() }),
+        hits: vec![],
+        next: None,
+        busy: true,
+        notice: None,
+        said: None,
+    });
+    for cursor in ["50", "100", "50"] {
+        shell.take_library(
+            Answered::Tracks { turn: 9, result: Ok((vec![], Some(cursor.into()))) },
+            None,
+        );
+        let o = shell.stock.open.as_ref().expect("list");
+        if cursor == "100" {
+            assert_eq!(o.next.as_deref(), Some("100"));
+        }
+    }
+    assert!(shell.stock.open.as_ref().expect("list").next.is_none());
+}
+
+#[tokio::test]
+async fn spotify_library_add_all_continues_past_an_unavailable_page_and_stops_on_failure() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::library::Shelf;
+    let mut shell = spotify_shell();
+    shell.finds.reachable = false;
+    shell.stock.open = Some(Open {
+        turn: 5,
+        what: What::Shelf(Shelf { kind: "liked".into(), ..Shelf::default() }),
+        hits: vec![made_hit("a", "A")],
+        next: Some("50".into()),
+        busy: false,
+        notice: None,
+        said: None,
+    });
+    shell.add_all(&fixture("playing"));
+    assert!(shell.stock.adding_all);
+    shell
+        .take_library(Answered::Tracks { turn: 5, result: Ok((vec![], Some("100".into()))) }, None);
+    let open = shell.stock.open.as_ref().expect("list");
+    assert!(shell.stock.adding_all && open.busy);
+    assert_eq!(open.next.as_deref(), Some("100"));
+    shell.take_library(Answered::Tracks { turn: 5, result: Err("Unavailable".into()) }, None);
+    assert!(!shell.stock.adding_all);
+    let open = shell.stock.open.as_ref().expect("list");
+    assert_eq!(open.next.as_deref(), Some("100"));
+    assert!(open.said.is_none() && !open.busy);
+}
+
+#[tokio::test]
+async fn spotify_library_retry_keeps_loaded_tracks_and_clears_the_failure() {
+    use crate::library::{Answered, Open, What};
+    use orca_interface::screens::pod::{add::keys, found::Part, library::Shelf};
+    let mut shell = spotify_shell();
+    shell.finds.reachable = false;
+    shell.stock.open = Some(Open {
+        turn: 4,
+        what: What::Shelf(Shelf { kind: "liked".into(), ..Shelf::default() }),
+        hits: vec![made_hit("a", "A")],
+        next: Some("50".into()),
+        busy: true,
+        notice: None,
+        said: None,
+    });
+    shell.take_library(Answered::Tracks { turn: 4, result: Err("Disconnected".into()) }, None);
+    let (body, _) = shell.add_body(&fixture("playing"), Instant::now(), None);
+    assert!(body.iter().any(|part| matches!(part, Part::Tracks { .. })));
+    assert!(
+        body.iter()
+            .any(|part| matches!(part,Part::More {key,off:false} if *key==keys::MORE_TRACKS))
+    );
+    shell.take_library(
+        Answered::Tracks { turn: 4, result: Ok((vec![made_hit("b", "B")], None)) },
+        None,
+    );
+    assert_eq!(shell.shown_hits().len(), 2);
+    assert!(shell.stock.open.as_ref().expect("open").notice.is_none());
 }
 
 #[tokio::test]
@@ -650,6 +948,135 @@ async fn a_menu_opened_by_the_pointer_has_its_focus_undrawn_and_one_opened_by_a_
 }
 
 #[tokio::test]
+async fn removing_one_of_two_friends_with_the_same_name_uses_the_selected_id() {
+    use orca_interface::screens::friends::keys;
+    use orca_interface::screens::settings::Pane;
+    use orca_interface::screens::settings_panes::{PageState, page_keys};
+    use orca_ui::anim::sub;
+    let mut shell = shell();
+    shell.settings_pane = Pane::Friends;
+    let read = shell.friends_begin_load();
+    shell.handle(Msg::Friends(
+        read,
+        Ok(serde_json::json!({"friends": [
+            {"id": "first", "name": "Kai"}, {"id": "second", "name": "Kai"}
+        ]})),
+    ));
+    assert!(shell.more_keys(sub(keys::OPEN, 1)));
+    shell.more_reply(crate::more_pages::Reply::Stats {
+        id: "first".into(),
+        result: Box::new(Err("network".into())),
+    });
+    assert!(matches!(shell.more.beyond.friend.as_ref().expect("page").state, PageState::Loading));
+    assert!(shell.more_keys(page_keys::FRIEND_RETRY));
+    assert!(shell.more_keys(page_keys::FRIEND_REMOVE));
+    assert_eq!(shell.removing, Some(("second".into(), "Kai".into())));
+    shell.removing = None;
+    let refresh = shell.friends_begin_load();
+    shell.handle(Msg::Friends(
+        refresh,
+        Ok(serde_json::json!({"friends": [
+            {"id": "second", "name": "Ren"}, {"id": "first", "name": "Kai"}
+        ]})),
+    ));
+    assert!(shell.more_keys(page_keys::FRIEND_REMOVE));
+    assert_eq!(shell.removing, Some(("second".into(), "Ren".into())));
+    let removed = shell.friends_begin_load();
+    shell.handle(Msg::Friends(
+        removed,
+        Ok(serde_json::json!({"friends": [
+            {"id": "first", "name": "Kai"}
+        ]})),
+    ));
+    assert!(shell.removing.is_none() && shell.more.beyond.friend.is_none());
+}
+
+#[tokio::test]
+async fn an_old_friends_list_cannot_restore_a_removed_friend_after_reconnecting() {
+    let mut shell = shell();
+    let page = serde_json::json!({"friends": [
+        {"id": "peer", "name": "Ren", "online": true, "has_picture": true}
+    ]});
+    let asked = Instant::now();
+    shell.gaps.pictures_asked.insert("peer".into(), asked);
+    let first = shell.friends_begin_load();
+    shell.handle(Msg::Friends(first, Ok(page.clone())));
+    let photo = || Msg::Picture { id: "peer".into(), asked, pixels: Some((1, 1, vec![255; 4])) };
+    shell.handle(photo());
+    assert!(shell.friends.friends[0].person.picture.is_some());
+    let delayed = shell.friends_begin_load();
+    let fresh = shell.friends_begin_load();
+    shell.handle(Msg::Friends(fresh, Ok(serde_json::json!({"friends": []}))));
+    shell.handle(Msg::Friends(delayed, Ok(page)));
+    shell.handle(photo());
+    assert!(shell.friends.on && shell.friends.friends.is_empty());
+    assert!(shell.friend_ctx().known.is_empty());
+    assert!(shell.gaps.pictures.is_empty() && shell.gaps.picture_pixels.is_empty());
+}
+
+#[tokio::test]
+async fn closed_pods_and_failed_reads_retire_join_actions() {
+    let mut shell = shell();
+    shell.set_friends_enabled(true);
+    shell.seen = true;
+    shell.screen = Screen::Friends;
+    let hosting = serde_json::json!({"friends":[{"id":"peer","online":true,
+        "hosting":{"people":1,"seats":8,"provider":"spotify"}}]});
+    let first = shell.friends_begin_load();
+    shell.handle(Msg::Friends(first, Ok(hosting.clone())));
+    assert!(shell.friends.friends[0].hosting.is_some());
+    assert!(shell.presence_due().is_some());
+    shell.seen = false;
+    assert!(shell.presence_due().is_none());
+    shell.seen = true;
+    let old = shell.friends_begin_load();
+    let new = shell.friends_begin_load();
+    shell.handle(Msg::Friends(
+        new,
+        Ok(serde_json::json!({"friends":[{"id":"peer","online":true}]})),
+    ));
+    shell.handle(Msg::Friends(old, Ok(hosting.clone())));
+    assert!(shell.friends.friends[0].online && shell.friends.friends[0].hosting.is_none());
+    let next = shell.friends_begin_load();
+    shell.handle(Msg::Friends(next, Ok(hosting)));
+    let failed = shell.friends_begin_load();
+    shell.handle(Msg::Friends(failed, Err("network".into())));
+    assert!(shell.friends.stale && shell.friends.friends[0].hosting.is_none());
+    shell.screen = Screen::Join;
+    shell.take_listed(Ok(serde_json::json!([{"host":{"id":"peer"}}])));
+    assert_eq!(shell.gaps.listed_ids, ["peer"]);
+    shell.take_listed(Err("network".into()));
+    assert!(shell.gaps.listed_ids.is_empty() && shell.gaps.listed.is_none());
+    assert!(shell.presence_due().is_some());
+    shell.screen = Screen::Home;
+    assert!(shell.presence_due().is_none());
+}
+
+#[tokio::test]
+async fn turning_friends_off_retires_pending_presence_and_picture_reads() {
+    let mut shell = shell();
+    let asked = Instant::now();
+    shell.gaps.pictures_asked.insert("peer".into(), asked);
+    let page = serde_json::json!({"friends": [
+        {"id": "peer", "name": "Ren", "online": true, "has_picture": true}
+    ]});
+    let initial = shell.friends_begin_load();
+    shell.handle(Msg::Friends(initial, Ok(page.clone())));
+    assert!(shell.friends.friends[0].online);
+    let pending = shell.friends_begin_load();
+    let listed = shell.gaps.listed_read_id;
+    shell.load_friends(); // The test app has Friends off.
+    assert!(!shell.friends.on);
+    shell.handle(Msg::Friends(pending, Ok(page)));
+    shell.handle(Msg::Listed(listed, Ok(serde_json::json!([{"host": {"id": "peer"}}]))));
+    assert!(shell.gaps.listed.is_none());
+    shell.handle(Msg::Picture { id: "peer".into(), asked, pixels: Some((1, 1, vec![255; 4])) });
+    assert!(!shell.friends.on && shell.friends.friends.is_empty());
+    assert!(shell.friend_ctx().known.is_empty());
+    assert!(shell.gaps.pictures.is_empty() && shell.gaps.picture_pixels.is_empty());
+}
+
+#[tokio::test]
 async fn what_came_of_asking_to_be_friends_is_said_for_six_seconds_and_the_icon_goes() {
     let mut shell = hosting();
     shell.befriended("orca-1".into(), "Friend", Ok(false));
@@ -715,17 +1142,60 @@ async fn the_dial_panel_is_there_while_open_and_names_what_the_sky_does() {
 }
 
 #[tokio::test]
+async fn a_phone_link_is_forgotten_on_leave_even_if_start_answers_late() {
+    use crate::phone::Answer;
+    let mut shell = shell();
+    let opened = || Answer::Started(Ok("fixture".into()));
+    let late = Msg::Phone(shell.turn, opened());
+    shell.phone.answer(opened());
+    assert!(shell.phone.opened.is_some());
+    shell.session_close();
+    assert!(shell.phone.opened.is_none());
+    shell.handle(late);
+    assert!(shell.phone.opened.is_none());
+}
+
+#[tokio::test]
+async fn a_late_send_answer_cannot_consume_the_new_pods_draft() {
+    let mut shell = shell();
+    shell.chat_field.text = "old message".into();
+    assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
+    let reply = Msg::ChatDone { turn: shell.turn, ok: true };
+    shell.session_close();
+    assert!(shell.chat_field.text.is_empty());
+    shell.chat_field.text = "new message".into();
+    assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
+    shell.handle(reply);
+    shell.handle(Msg::Declined(shell.turn - 1, serde_json::json!({"kind":"stale"})));
+    assert_eq!(shell.said_now(), None);
+    assert_eq!(shell.chat_field.text, "new message");
+    assert!(shell.gaps.chat.said.sending);
+}
+
+#[tokio::test]
+async fn a_new_pod_has_no_pending_reactions_from_the_old_one() {
+    let mut shell = shell();
+    shell.reacting.insert(1, Instant::now());
+    let reply = Msg::Reacted(shell.turn, 1);
+    shell.session_close();
+    assert!(shell.reacting.is_empty());
+    shell.reacting.insert(1, Instant::now());
+    shell.handle(reply);
+    assert!(shell.reacting.contains_key(&1));
+}
+
+#[tokio::test]
 async fn a_chat_line_stays_in_the_field_until_the_pod_took_it() {
     use orca_interface::field::Field;
     let mut shell = shell();
     shell.chat_field = Field::new("see you");
     assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
-    shell.inbox.post(Msg::ChatDone { ok: false });
+    shell.inbox.post(Msg::ChatDone { turn: shell.turn, ok: false });
     shell.drain();
     assert_eq!(shell.chat_field.text, "see you", "the Pod refused it: kept to send again");
     assert!(shell.gaps.chat.said.failed);
     assert!(shell.gaps.chat.begin(&shell.chat_field.text, true).is_some());
-    shell.inbox.post(Msg::ChatDone { ok: true });
+    shell.inbox.post(Msg::ChatDone { turn: shell.turn, ok: true });
     shell.drain();
     assert_eq!(shell.chat_field.text, "", "taken: the field is empty");
 }
@@ -783,7 +1253,7 @@ async fn a_refused_command_is_said_in_the_people_strip_with_the_lock_named() {
     view.permissions.queue = false;
     shell.take_view(view);
     let said = serde_json::json!({"kind": "rejected", "reason": "not_allowed"});
-    shell.inbox.post(Msg::Declined(said));
+    shell.inbox.post(Msg::Declined(shell.turn, said));
     shell.drain();
     assert_eq!(shell.said_now(), Some("The host has locked the queue."));
     // Nothing locked in the view: the refusal's plain words stand.
@@ -800,7 +1270,7 @@ async fn a_second_press_on_a_reaction_waits_for_the_first_ones_answer() {
     // The same reaction does not send again; the answer's message frees it.
     shell.react(1, serde_json::json!({"do": "pause"}));
     assert_eq!(shell.reacting.get(&1), Some(&since), "nothing was sent: the first press stands");
-    shell.inbox.post(Msg::Reacted(1));
+    shell.inbox.post(Msg::Reacted(shell.turn, 1));
     shell.drain();
     assert!(shell.reacting.is_empty());
 }
@@ -857,4 +1327,277 @@ async fn the_pictures_of_a_pod_are_decoded_from_webp_and_handed_to_the_screens_a
     view.pictures.clear();
     shell.take_view(view);
     assert!(shell.view.as_ref().expect("the Pod").faces.of(0).is_none());
+}
+
+#[tokio::test]
+async fn switching_services_in_home_survives_reopening_the_profile() {
+    use orca_interface::screens::home::keys;
+    use orca_ui::anim::sub;
+
+    let dir = std::env::temp_dir().join(format!("orca-service-test-{}", std::process::id()));
+    std::fs::create_dir(&dir).expect("fresh profile");
+    let mut shell = shell_with_store(Store::open(Some(&dir)));
+    for (i, player) in Player::ALL.into_iter().enumerate() {
+        shell.home_keys(keys::PLAYER);
+        shell.home_keys(sub(keys::MENU, i as u64));
+        assert!(!shell.menu_open);
+        assert_eq!(shell.selected(), player);
+        shell = shell_with_store(Store::open(Some(&dir)));
+        assert_eq!(shell.picked, Some(player));
+        assert_eq!(shell.selected(), player);
+    }
+    std::fs::remove_file(dir.join("profile.json")).expect("remove test profile");
+    std::fs::remove_dir(dir).expect("remove test folder");
+}
+
+#[tokio::test]
+async fn only_a_join_that_opens_remembers_the_local_service() {
+    for player in Player::ALL {
+        let mut shell = shell();
+        shell.open = true;
+        let mut view = fixture("playing");
+        view.role = "guest".into();
+        view.stage = "connecting".into();
+        view.player.provider = crate::store::player_id(player).into();
+        shell.take_view(view.clone());
+        assert_eq!(shell.store.player(), None);
+        view.stage = "open".into();
+        shell.take_view(view.clone());
+        assert_eq!(shell.store.player().and_then(super::player_named), Some(player));
+        assert_eq!(shell.selected(), player);
+        shell.remember_player(Player::Tidal);
+        shell.take_view(view);
+        assert_eq!(shell.selected(), Player::Tidal);
+    }
+}
+
+#[tokio::test]
+async fn library_artwork_follows_the_scroll_past_the_first_page() {
+    use orca_interface::screens::pod::{add::Tab, library::Shelf};
+    let mut shell = spotify_shell();
+    shell.finds.hits = Some(
+        (0..500)
+            .map(|i| {
+                let mut hit = made_hit(&i.to_string(), "Track");
+                hit.artwork = Some(format!("track-{i}"));
+                hit
+            })
+            .collect(),
+    );
+    shell.stock.lib.albums = (0..500)
+        .map(|i| Shelf { artwork: Some(format!("album-{i}")), ..Shelf::default() })
+        .collect();
+    for first in [0, 115, 490, 12] {
+        shell.add_tab = Tab::Search;
+        let tracks = shell.library_artwork(Some((first, first + 10)), 0.0);
+        shell.add_tab = Tab::Library;
+        let shelves = shell.library_artwork(None, (first + 3) as f32 * 56.0);
+        assert!(tracks.len() <= 48 && shelves.len() <= 96);
+        for i in first..first + 10 {
+            assert!(tracks.contains(&format!("track-{i}")), "track {i}");
+            assert!(shelves.contains(&format!("album-{i}")), "album {i}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn scrolling_a_long_list_keeps_track_order_hearts_and_selection() {
+    use orca_interface::screens::pod::{add::keys, found::Heart};
+    use orca_ui::anim::sub;
+    let mut shell = spotify_shell();
+    let view = fixture("playing");
+    let now = Instant::now();
+    let hits: Vec<_> =
+        (0..10_000).map(|i| made_hit(&i.to_string(), &format!("Song {i}"))).collect();
+    shell.finds.hits = Some(hits);
+    shell.stock.liked.insert("9998".into(), true);
+    shell.library_keys(sub(keys::PLUS, 9998), &view);
+    for first in [0, 4997, 9994, 10, 9994] {
+        let window = shell.track_rows_in(shell.shown_hits(), &view, now, Some((first, first + 6)));
+        assert_eq!(window.total, 10_000);
+        assert!(window.rows.len() <= 18);
+        assert!(window.first <= first && window.first + window.rows.len() >= first + 6);
+        for (offset, row) in window.rows.iter().enumerate() {
+            let index = window.first + offset;
+            assert_eq!(row.title, format!("Song {index}"));
+            assert_eq!(matches!(row.heart, Heart::On), index == 9998);
+        }
+        assert_eq!(shell.stock.menu, Some(9998));
+    }
+}
+
+#[path = "search_frames_tests.rs"]
+mod search_frames_tests;
+
+#[tokio::test]
+async fn an_edit_retires_the_search_before_the_next_frame() {
+    use orca_interface::screens::pod::add::keys;
+    use orca_ui::{
+        anim::Tweens,
+        text::Fonts,
+        window::{Compose, Event, Frame},
+    };
+
+    let mut shell = spotify_shell();
+    shell.view = Some(fixture("playing"));
+    shell.finds.reachable = false;
+    shell.add_search = orca_interface::field::Field::new("sea");
+    shell.finds.watch("sea", Instant::now());
+    let (turn, query, _) = shell.finds.begin("sea");
+    let fonts = Fonts::new().expect("fonts");
+    let mut tweens = Tweens::default();
+    let mut commands = Vec::new();
+    let mut frame = Frame::still(&fonts, &mut tweens, (1100.0, 740.0), 1.0, &mut commands);
+    frame.focused = Some(keys::FIELD);
+    for letter in ["s", "i", "d", "e"] {
+        orca_ui::window::App::event(
+            &mut shell,
+            Event::Compose(Compose::Commit(letter.into())),
+            &mut frame,
+        );
+    }
+    assert_eq!(shell.add_search.text, "seaside");
+    shell.handle(Msg::Found {
+        generation: shell.add_generation,
+        turn,
+        query,
+        link: false,
+        result: Ok(crate::finds::Answer::tracks(vec![made_hit("old", "Sea")])),
+    });
+    assert!(shell.shown_hits().is_empty(), "reply arrived after the edit but before paint");
+    assert_eq!(shell.finds.watched, "seaside");
+}
+
+#[tokio::test]
+async fn a_late_heart_read_cannot_undo_a_like_or_fill_in_missing_flags() {
+    use crate::library::Answered;
+    let mut shell = spotify_shell();
+    shell.take_library(Answered::Liked { ids: vec!["a".into()], flags: vec![false] }, None);
+    shell.take_library(Answered::Like { id: "a".into(), want: true, result: Ok(()) }, None);
+    // Another search asked about the same track before the first read came back.
+    shell.take_library(
+        Answered::Liked { ids: vec!["a".into(), "b".into(), "c".into()], flags: vec![false, true] },
+        None,
+    );
+    assert_eq!(shell.stock.liked.get("a"), Some(&true));
+    assert_eq!(shell.stock.liked.get("b"), Some(&true));
+    assert!(!shell.stock.liked.contains_key("c"));
+}
+
+#[tokio::test]
+async fn early_typing_waits_for_the_player_before_reporting_no_catalog() {
+    let mut shell = spotify_shell();
+    shell.finds = crate::finds::Finds::default();
+    let start = Instant::now();
+    shell.add_search.text = "new song".into();
+    shell.follow_add(start);
+    shell.follow_add(start + crate::finds::REST);
+    assert!(shell.finds.notice.is_none());
+    assert!(shell.finds.rest_until.is_some());
+    shell.handle(Msg::Reach {
+        generation: shell.add_generation,
+        reach: None,
+        reachable: false,
+        why: None,
+    });
+    shell.follow_add(start + crate::finds::REST);
+    assert_eq!(shell.finds.shown_for, "new song");
+    assert!(shell.finds.notice.is_some());
+    assert!(shell.finds.rest_until.is_none());
+}
+
+#[tokio::test]
+async fn replacing_search_results_closes_the_previous_rows_playlist_menu() {
+    let mut shell = spotify_shell();
+    shell.finds.hits = Some(vec![made_hit("a", "One")]);
+    shell.finds.reachable = false;
+    let previous = shell.results_id();
+    let (turn, query, _) = shell.finds.begin("two");
+    assert_eq!(shell.results_id(), previous);
+    shell.stock.menu = Some(0);
+    shell.handle(Msg::Found {
+        generation: shell.add_generation,
+        turn,
+        query,
+        link: false,
+        result: Ok(crate::finds::Answer::tracks(vec![made_hit("b", "Two")])),
+    });
+    assert_eq!(shell.stock.menu, None);
+    assert_ne!(shell.results_id(), previous);
+    assert!(shell.out.contains(&Command::ScrollTo(orca_ui::anim::key("add-results"), 0.0)));
+    shell.finds.reachable = true;
+    shell.stock.lib.read = true;
+    shell.stock.lib.playlists = page(&["List"], None).items;
+    let old_item = orca_interface::screens::pod::add::item_key(0, 0);
+    assert!(!shell.library_keys(old_item, &fixture("playing")), "old menu item still active");
+}
+
+#[tokio::test]
+async fn reopening_add_drops_replies_from_the_previous_player() {
+    let mut shell = spotify_shell();
+    let (turn, query, _) = shell.finds.begin("old");
+    let generation = shell.add_generation;
+    let answer = Msg::Found {
+        generation,
+        turn,
+        query,
+        link: false,
+        result: Ok(crate::finds::Answer::tracks(vec![made_hit("old", "Old song")])),
+    };
+    shell.panel = None;
+    shell.open_add();
+    shell.finds.reach = Some(orca_app::pod::Reach {
+        provider: orca_protocol::ProviderKind::Tidal,
+        search: Some(orca_protocol::ProviderKind::Tidal),
+        lookup: true,
+    });
+    let (turn, query, _) = shell.finds.begin("new");
+    shell.add_note.text = "new note".into();
+    shell.handle(Msg::Reach { generation, reach: None, reachable: false, why: Some("old".into()) });
+    shell.handle(Msg::Library(
+        generation,
+        crate::library::Answered::Liked { ids: vec!["old".into()], flags: vec![true] },
+    ));
+    shell.handle(Msg::Added { generation, keys: vec!["old".into()], ok: true, note_used: true });
+    assert_eq!(shell.finds.player(), Some(Player::Tidal));
+    assert!(shell.stock.liked.is_empty());
+    assert!(shell.finds.added.is_empty());
+    assert_eq!(shell.add_note.text, "new note");
+    shell.handle(answer);
+    assert!(shell.finds.busy && shell.finds.hits.is_none());
+    shell.handle(Msg::Found {
+        generation: shell.add_generation,
+        turn,
+        query,
+        link: false,
+        result: Ok(crate::finds::Answer::tracks(vec![
+            made_hit("two", "Second"),
+            made_hit("one", "First"),
+        ])),
+    });
+    let titles: Vec<_> = shell
+        .finds
+        .hits
+        .as_ref()
+        .expect("new hits")
+        .iter()
+        .map(|hit| hit.track.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Second", "First"]);
+}
+
+#[tokio::test]
+async fn a_pause_in_typing_does_not_restart_the_search_row_fade() {
+    let mut shell = spotify_shell();
+    let view = fixture("playing");
+    let hits = [made_hit("a", "Blue hour")];
+    let start = Instant::now();
+    let mut row = |ms| {
+        let now = start + std::time::Duration::from_millis(ms);
+        shell.body_begin(now, false);
+        shell.track_rows_in(&hits, &view, now, None).rows[0].fade
+    };
+    assert_eq!(row(0), 0.4);
+    assert_eq!(row(150), 1.0);
+    assert_eq!(row(500), 1.0);
 }

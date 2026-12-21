@@ -105,6 +105,11 @@ impl Tweens {
         self.moving
     }
 
+    /// Keep the display clock running for motion with its own physics.
+    pub fn request_frame(&mut self) {
+        self.moving = true;
+    }
+
     /// The value under `key`, going to `target` over `ms` along `curve`. A key seen for the
     /// first time starts at its target.
     pub fn to(&mut self, key: Key, target: f32, ms: f32, curve: fn(f32) -> f32) -> f32 {
@@ -136,7 +141,10 @@ impl Tweens {
     fn drive(&mut self, key: Key, target: f32, way: Way, scaled: bool) -> f32 {
         let now = self.now;
         let Way { ms, delay_ms, curve } = way;
-        let (ms, delay_ms) = if self.reduced { (0.0, 0.0) } else { (ms, delay_ms) };
+        if self.reduced {
+            self.set(key, target);
+            return target;
+        }
         let mut turned = false;
         let current = match self.running.get(&key) {
             Some(tween) => {
@@ -150,8 +158,9 @@ impl Tweens {
                     }
                     return value;
                 }
-                turned = true;
-                tween.at(now).0
+                let (value, going) = tween.at(now);
+                turned = going;
+                value
             }
             None => match self.settled.get(&key) {
                 Some(&value) if value == target => return value,
@@ -185,6 +194,12 @@ impl Tweens {
             self.settled.insert(key, value);
         }
         value
+    }
+
+    /// Drop both the transition and its last value when a control goes away.
+    pub fn forget(&mut self, key: Key) {
+        self.running.remove(&key);
+        self.settled.remove(&key);
     }
 
     /// Puts a value where it is told, with no transition.

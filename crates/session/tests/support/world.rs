@@ -3,7 +3,7 @@
 //! between them that takes time. Everything runs on one clock that the test moves.
 //!
 //! The guest's own clock runs ahead of the host's by a fixed amount, and the guest learns host
-//! time only from the answers to its pings, as it does over a real link. Messages are written
+//! time from its pings and, when supplied, a simulated UTC reference. Messages are written
 //! as frames and read back, so a message that breaks a rule of the protocol fails the test.
 //!
 //! What is not modelled: the transport (dialling, encryption, the relay), the catalog (every
@@ -132,6 +132,10 @@ pub struct World {
     pub guest_deck: Deck,
     /// Timers fire up to this much late, in microseconds.
     pub late_us: u64,
+    /// Compare listener timing without reports of the singer's player.
+    pub hide_voice_timing: bool,
+    /// Simulation control. Give the guest an exact offset without moving packet arrivals.
+    pub exact_clock: bool,
     /// Items the host's service does not have.
     pub host_cannot: HashSet<ItemId>,
     /// Items the guest's service does not have.
@@ -184,7 +188,9 @@ impl World {
             orca_id: None,
         };
         let pod = PodId::from_u128(0x0009_000D);
-        let config = HostConfig::new(pod, 1_700_000_000_000, profile("Host"), 7);
+        let mut config = HostConfig::new(pod, 1_700_000_000_000, profile("Host"), 7);
+        // Most scenarios dial directly without a human to answer.
+        config.confirm_everyone = false;
         let guest = GuestConfig {
             app: "orca-test".to_owned(),
             profile: profile("Guest"),
@@ -203,6 +209,8 @@ impl World {
             host_deck: Deck::new(host_manners),
             guest_deck: Deck::new(guest_manners),
             late_us: 0,
+            hide_voice_timing: false,
+            exact_clock: false,
             host_cannot: HashSet::new(),
             guest_cannot: HashSet::new(),
             proven: Proven::Link,
@@ -544,8 +552,13 @@ impl World {
                 if !self.guest_open {
                     return;
                 }
-                let message: HostMessage =
+                let mut message: HostMessage =
                     frame::decode(&bytes[HEADER_LEN..]).expect("what the host sent reads back");
+                if self.hide_voice_timing
+                    && let HostMessage::Status(status) = &mut message
+                {
+                    status.singer_lead_ms = None;
+                }
                 let effects = self.guest.receive(self.guest_now(), message);
                 self.guest_effects(effects);
             }
@@ -553,9 +566,14 @@ impl World {
                 if !self.host_open {
                     return;
                 }
-                let message: GuestMessage =
+                let mut message: GuestMessage =
                     frame::decode(&bytes[HEADER_LEN..]).expect("what the guest sent reads back");
                 if self.admitted {
+                    if self.hide_voice_timing
+                        && let GuestMessage::Status(status) = &mut message
+                    {
+                        status.error_ms = None;
+                    }
                     let effects = self.host.receive(self.now, ParticipantId::GUEST, message);
                     self.host_effects(effects);
                 } else if let GuestMessage::Hello(hello) = message {
@@ -574,8 +592,19 @@ impl World {
                     self.push(at, Wire::Pong(pong));
                 }
             }
-            Wire::Pong(bytes) => {
+            Wire::Pong(mut bytes) => {
                 if self.guest_open {
+                    if self.exact_clock {
+                        // Center the simulated answer on the known host midpoint. This keeps
+                        // the real delivery schedule and all but at most 1 us of measured RTT.
+                        let Ok(ClockPacket::Pong(mut pong)) = ClockPacket::decode(&bytes) else {
+                            panic!("expected a clock reply")
+                        };
+                        let sent = pong.t0 - self.ahead;
+                        pong.t1 = u64::midpoint(sent, self.now);
+                        pong.t2 = self.now - (pong.t1 - sent);
+                        bytes = pong.encode();
+                    }
                     let effects = self.guest.datagram(self.guest_now(), &bytes);
                     self.guest_effects(effects);
                 }

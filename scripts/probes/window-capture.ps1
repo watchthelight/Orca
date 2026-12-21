@@ -26,6 +26,8 @@
                  Wheel:<notches> (or Wheel:<notches>:<across>,<down> for a place in the window,
                  each 0 to 1) turns the mouse wheel there instead; negative scrolls down.
   -IdleSeconds   after watching, measure the process tree over this many seconds (default 0: skip)
+  -AfterIdle     take one more picture per window after the CPU measurement
+  -AfterUpdatePid  pass the previous Orca process id to the replacement on startup
   -Runs          repeat the whole thing this many times (default 1)
 
   Times are milliseconds on this script's stopwatch, started just before the process is created.
@@ -60,10 +62,13 @@ param(
     [string[]]$Steps = @(),
     [string]$SecondStart = '',
     [int]$IdleSeconds = 0,
-    [int]$Runs = 1
+    [int]$Runs = 1,
+    [switch]$AfterIdle,
+    [uint32]$AfterUpdatePid = 0
 )
 
 $ErrorActionPreference = 'Stop'
+if ($AfterIdle -and ($NoPictures -or $IdleSeconds -le 0)) { throw 'AfterIdle needs pictures and IdleSeconds' }
 Add-Type -AssemblyName System.Drawing
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
@@ -306,10 +311,12 @@ function Get-Tree([int]$RootId) {
 
 function Measure-Tree([int]$RootId, [int]$Seconds) {
     $first = Get-Tree $RootId
+    $begin = [System.Diagnostics.Stopwatch]::GetTimestamp()
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Seconds $Seconds
     $second = Get-Tree $RootId
     $elapsed = $watch.Elapsed.TotalSeconds
+    $end = [System.Diagnostics.Stopwatch]::GetTimestamp()
     $before = @{}
     foreach ($p in $first) { $before[[int]$p.ProcessId] = [double]$p.KernelModeTime + [double]$p.UserModeTime }
     $busy = 0.0
@@ -319,6 +326,8 @@ function Measure-Tree([int]$RootId, [int]$Seconds) {
     }
     [ordered]@{
         seconds            = [math]::Round($elapsed, 2)
+        start_qpc          = $begin
+        end_qpc            = $end
         processes          = @($second | ForEach-Object { [ordered]@{ name = $_.Name; working_set_mb = [math]::Round($_.WorkingSetSize / 1MB, 1); private_mb = [math]::Round($_.PrivatePageCount / 1MB, 1) } })
         # Working sets overlap where processes share pages, so their sum counts those twice.
         working_set_mb     = [math]::Round((($second | Measure-Object WorkingSetSize -Sum).Sum) / 1MB, 1)
@@ -401,6 +410,7 @@ function Invoke-Run([int]$Number, [string]$Folder) {
     $start.UseShellExecute = $false
     $start.RedirectStandardError = $true
     $start.RedirectStandardOutput = $true
+    if ($AfterUpdatePid) { $start.Arguments = "--after-update=$AfterUpdatePid" }
     foreach ($pair in $Set) {
         $name, $value = $pair.Split('=', 2)
         $start.EnvironmentVariables[$name] = $value
@@ -508,6 +518,17 @@ function Invoke-Run([int]$Number, [string]$Folder) {
 
     $idle = $null
     if ($IdleSeconds -gt 0 -and -not $process.HasExited) { $idle = Measure-Tree $process.Id $IdleSeconds }
+    if ($AfterIdle -and $null -ne $idle) {
+        $idle.pictures = @()
+        foreach ($hwnd in @(Get-Watched $process.Id)) {
+            $shot = [OrcaWindows]::Capture($hwnd, '')
+            if ($null -ne $shot -and $null -ne $shot.Png) {
+                $file = 'idle-{0}.png' -f $idle.pictures.Count
+                [System.IO.File]::WriteAllBytes((Join-Path $Folder $file), $shot.Png)
+                $idle.pictures += $file
+            }
+        }
+    }
 
     $closing = [System.Diagnostics.Stopwatch]::StartNew()
     $pressed = $null
@@ -544,6 +565,7 @@ function Invoke-Run([int]$Number, [string]$Folder) {
 
     [ordered]@{
         run            = $Number
+        process_id     = $process.Id
         watched_ms     = $watched_ms
         exit_code      = $process.ExitCode
         had_to_be_killed = $killed

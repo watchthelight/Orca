@@ -9,6 +9,7 @@ use orca_protocol::{
     AvailabilityState, Capability, EndReason, FollowMode, LoadFailure, LockState, Outcome,
     ParticipantChange, ParticipantId, PlayState, PlayerState, Presence, ProviderKind, Readiness,
     ReadyOutcome, RefuseReason, RejectReason, RepeatMode, TimelineCause, TransitionReason,
+    VoiceMode,
 };
 use serde_json::{Value, json};
 
@@ -48,6 +49,12 @@ macro_rules! open {
 
 #[test]
 fn closed_enumerations() {
+    closed!(VoiceMode {
+        Off => "off",
+        Sing => "sing",
+        Listen => "listen",
+        Duet => "duet",
+    });
     closed!(PlayState {
         Idle => "idle",
         Preparing => "preparing",
@@ -88,6 +95,7 @@ fn open_enumerations() {
         YoutubeMusic => "youtube_music",
         Qobuz => "qobuz",
         AppleMusic => "apple_music",
+        SoundCloud => "soundcloud",
         Simulated => "simulated",
         None => "none",
     } else Other);

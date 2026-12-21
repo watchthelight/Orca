@@ -25,6 +25,34 @@ pub mod home {
 /// The way to the friends' page (strings/friends.ts, `open`).
 pub const FRIENDS: &str = "Friends";
 
+/// Synced lyrics, one of the Pod's panels (decision 0029). Nothing of it is in the WebView
+/// interface's strings: only the native interface shows lyrics.
+pub mod lyrics {
+    /// The panel's title, and the name of the button that opens it.
+    pub const TITLE: &str = "Lyrics";
+    /// The button in the Pod's controls: its name, and its tooltip while the panel is shut.
+    pub const OPEN: &str = "Lyrics";
+    /// The panel's way back to the queue (as the chat's).
+    pub const CLOSE: &str = "Back to the queue";
+    /// The switch.
+    pub const SWITCH: &str = "Show lyrics";
+    /// The switch's tooltip: what turning it on does, in a line.
+    pub const SWITCH_TIP: &str = "Looks up each track's lyrics at lrclib.net while this is on";
+    /// What the panel says while the switch is off. It names the one thing that is sent.
+    pub const OFF: &str = "Lyrics are off. When you turn them on, Orca sends the title, artist, album and length of each track to lrclib.net to find its lyrics, only while they are on.";
+    /// With no track to follow.
+    pub const IDLE: &str = "Lyrics follow the track that plays.";
+    /// While the lookup runs, shown only when it takes longer than a moment.
+    pub const LOADING: &str = "Looking for lyrics";
+    /// When the service has no synced lyrics for the track, or did not answer: the tooltip of
+    /// the lyrics button, which cannot open then.
+    pub const NONE: &str = "No synced lyrics for this track.";
+    /// The name of the scrolling list of lines, for a screen reader.
+    pub const LIST: &str = "Lyrics of the track that plays";
+    /// What a screen reader is told when the list holds lines but none is current yet.
+    pub const BEFORE: &str = "The first line has not begun";
+}
+
 /// The music players (strings/players.ts).
 pub mod players {
     pub const LABEL: &str = "Music player";
@@ -33,6 +61,7 @@ pub mod players {
     pub const YOUTUBE_MUSIC: &str = "YouTube Music";
     pub const QOBUZ: &str = "Qobuz";
     pub const APPLE_MUSIC: &str = "Apple Music";
+    pub const SOUNDCLOUD: &str = "SoundCloud";
     pub const CONNECTED: &str = "Connected";
     pub const RUNNING: &str = "Not visible to Orca";
     pub const NOT_RUNNING: &str = "Not running";
@@ -96,7 +125,8 @@ pub mod invite {
     pub const ADMIT: &str = "Let in";
     pub const DECLINE: &str = "Decline";
     pub const ASK_FIRST: &str = "Ask before letting anyone in";
-    pub const ASK_FIRST_TIP: &str = "On: you decide before a friend with the link comes in. Joining with the code always asks you.";
+    pub const ASK_FIRST_TIP: &str =
+        "Off lets anyone with a valid link or code join, including through the Pod list.";
     pub const END_POD: &str = "End Pod";
     pub const QUEUE: &str = "Queue";
 }

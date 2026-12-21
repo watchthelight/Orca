@@ -71,7 +71,7 @@ pub struct HostConfig {
     pub end_guard_ms: u32,
     /// The limit between "go to the item before" and "start this one again", in milliseconds.
     pub previous_restart_ms: u32,
-    /// Whether a join by link also needs the host's yes.
+    /// Whether new guests need approval for both links and codes.
     pub confirm_everyone: bool,
     /// What the guest may do.
     pub permissions: Permissions,
@@ -93,7 +93,7 @@ impl HostConfig {
             start_lead_ms: 600,
             end_guard_ms: END_GUARD_MS,
             previous_restart_ms: PREVIOUS_RESTART_MS,
-            confirm_everyone: false,
+            confirm_everyone: true,
             permissions: Permissions::default(),
             picture: None,
         }
@@ -211,6 +211,7 @@ struct Offer {
 pub struct HostSession {
     /// The Pod's chat (minor 4), in memory only.
     chat: crate::Chat,
+    voices: orca_protocol::Voices,
     pod: PodId,
     created_unix_ms: u64,
     profile: Profile,
@@ -244,6 +245,8 @@ pub struct HostSession {
     /// items from going round forever.
     unplayable: HashSet<ItemId>,
     seq: u64,
+    /// The queue revision of the last `reordered` event and who caused it.
+    reordered: Option<(u64, ParticipantId)>,
 
     /// The guests' seats, at most seven (docs/decisions/0019-eight-person-pods.md).
     guests: BTreeMap<ParticipantId, Seat>,
@@ -265,6 +268,7 @@ impl HostSession {
             permissions: config.permissions,
             confirm_everyone: config.confirm_everyone,
             chat: crate::Chat::default(),
+            voices: orca_protocol::Voices::default(),
             grace_ms: config.grace_ms,
             answer_ms: config.answer_ms,
             prepare_ms: config.prepare_ms,
@@ -284,6 +288,7 @@ impl HostSession {
             held: false,
             unplayable: HashSet::new(),
             seq: 0,
+            reordered: None,
             guests: BTreeMap::new(),
             waiting: None,
             rng: Rng::new(config.seed),
@@ -422,7 +427,7 @@ impl HostSession {
         self.permissions
     }
 
-    /// Whether a join by link also needs the host's yes.
+    /// Whether new guests need approval for both links and codes.
     pub const fn confirm_everyone(&self) -> bool {
         self.confirm_everyone
     }
@@ -652,7 +657,7 @@ impl HostSession {
         }
         match proven {
             Proven::Invalid => Verdict::Refuse(RefuseReason::Invitation),
-            Proven::Link if !self.confirm_everyone => {
+            Proven::Link | Proven::Code if !self.confirm_everyone => {
                 Verdict::Admit(self.seat_guest(now, free, key, hello, ParticipantChange::Joined))
             }
             Proven::Link | Proven::Code => {
@@ -743,6 +748,9 @@ impl HostSession {
             }),
         ));
         out.push(HostOutput::Send(to, HostMessage::Snapshot(Box::new(self.snapshot()))));
+        if !self.voices.seats.is_empty() {
+            self.send_voices(who, &mut out);
+        }
         // The pictures follow the snapshot, so the guest is in the Pod when they arrive: the
         // host's, and the other guest's.
         if self.picture.is_some() {
@@ -790,6 +798,7 @@ impl HostSession {
                 if self.guests.get_mut(&who).is_some_and(|seat| seat.bucket.take(now)) {
                     let snapshot = HostMessage::Snapshot(Box::new(self.snapshot()));
                     out.push(HostOutput::Send(To::One(who), snapshot));
+                    self.send_voices(who, &mut out);
                 }
             }
             GuestMessage::Leave => {
@@ -835,6 +844,7 @@ impl HostSession {
             profile: seat.profile.clone(),
             presence: Presence::Reconnecting,
         };
+        self.forget_voice(who, &mut out);
         let change = ParticipantChange::Dropped;
         self.emit(now, None, None, Event::Participant { participant, change }, &mut out);
         // An item that was waiting for this guest's report waits no longer.
@@ -904,6 +914,7 @@ impl HostSession {
             | Action::Remove { .. }
             | Action::Clear
             | Action::Shuffle
+            | Action::Balance
             | Action::Repeat { .. } => self.permissions.queue,
             Action::Play
             | Action::Pause
@@ -916,6 +927,7 @@ impl HostSession {
             Action::Availability { .. }
             | Action::Profile { .. }
             | Action::React { .. }
+            | Action::Voice { .. }
             | Action::Chat { .. }
             | Action::Advert { .. }
             | Action::Ask { .. }
@@ -959,7 +971,42 @@ impl HostSession {
     /// The host's report about its own side, for the guests' inspectors.
     pub fn report(&self, status: PeerStatus) -> Vec<HostOutput> {
         if self.over.is_none() && self.anyone_here() {
-            self.to_everyone(&HostMessage::Status(status))
+            self.here_now()
+                .into_iter()
+                .map(|who| {
+                    let mut report = status;
+                    if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_UTC)
+                        || !self.voices.seats.iter().any(|s| s.who == who)
+                        || !self.voices.seats.iter().any(|s| s.who == ParticipantId::HOST)
+                    {
+                        report.utc_anchor = None;
+                    }
+                    if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_TIMING)
+                        || !self.voices.seats.iter().any(|s| s.who == who)
+                    {
+                        report.voice_timing = None;
+                    }
+                    if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_CHECK)
+                        && let Some(t) = &mut report.voice_timing
+                    {
+                        t.check = None;
+                    }
+                    if self.minor(who).is_none_or(|m| m < orca_protocol::MINOR_VOICE_LEAD)
+                        || !self
+                            .voices
+                            .seats
+                            .iter()
+                            .skip(usize::from(self.voices.active))
+                            .any(|s| s.who == who)
+                    {
+                        report.singer_lead_ms = None;
+                        if let Some(t) = &mut report.voice_timing {
+                            t.output_ms = 0;
+                        }
+                    }
+                    HostOutput::Send(To::One(who), HostMessage::Status(report))
+                })
+                .collect()
         } else {
             Vec::new()
         }
@@ -991,6 +1038,28 @@ impl HostSession {
         self.chat.lines()
     }
 
+    pub fn voices(&self) -> &orca_protocol::Voices {
+        &self.voices
+    }
+
+    fn send_voices(&self, who: ParticipantId, out: &mut Vec<HostOutput>) {
+        if self.minor(who).is_some_and(|v| v >= orca_protocol::MINOR_VOICE) {
+            out.push(HostOutput::Send(To::One(who), HostMessage::Voices(self.voices.clone())));
+        }
+    }
+
+    fn broadcast_voices(&self, out: &mut Vec<HostOutput>) {
+        for who in self.here_now() {
+            self.send_voices(who, out);
+        }
+    }
+
+    fn forget_voice(&mut self, who: ParticipantId, out: &mut Vec<HostOutput>) {
+        if crate::voice::choose(&mut self.voices, who, Some(orca_protocol::VoiceMode::Off), None) {
+            self.broadcast_voices(out);
+        }
+    }
+
     pub fn set_permissions(
         &mut self,
         now: HostMicros,
@@ -1004,7 +1073,7 @@ impl HostSession {
         out
     }
 
-    /// Whether a join by link also needs the host's yes. Applies to the next join.
+    /// Whether new guests need approval for both links and codes. Applies to the next join.
     pub const fn set_confirm_everyone(&mut self, on: bool) {
         self.confirm_everyone = on;
     }
@@ -1157,6 +1226,11 @@ impl HostSession {
                 let edit = self.queue.shuffle(&mut |n| rng.below(n))?;
                 Ok(self.publish(now, by, op, edit, out))
             }
+            Action::Balance => {
+                // The order comes from the host's own queue, so every side ends the same.
+                let edit = self.queue.balance()?;
+                Ok(self.publish(now, by, op, edit, out))
+            }
             Action::Repeat { mode } => {
                 let edit = self.queue.set_repeat(mode)?;
                 Ok(self.publish(now, by, op, edit, out))
@@ -1169,6 +1243,16 @@ impl HostSession {
             Action::React { item, reaction, on } => {
                 let edit = self.queue.set_reaction(item, by, reaction, on)?;
                 Ok(self.publish(now, by, op, edit, out))
+            }
+            Action::Voice { mode, ping_ms } => {
+                if by.is_guest() && self.minor(by).is_none_or(|m| m < orca_protocol::MINOR_VOICE) {
+                    return Err(RejectReason::Invalid);
+                }
+                if !crate::voice::choose(&mut self.voices, by, mode, ping_ms) {
+                    return Ok(Outcome::Noop);
+                }
+                self.broadcast_voices(out);
+                Ok(Outcome::Applied)
             }
             Action::Chat { text } => {
                 self.chat.push(by, text.clone(), now);
@@ -1558,6 +1642,7 @@ impl HostSession {
         op: Option<OpId>,
         out: &mut Vec<HostOutput>,
     ) {
+        let rotate = self.timeline.item.is_some() && reason != TransitionReason::Unplayable;
         let generation = self.timeline.generation + 1;
         // A development build says why the Pod changed track, where a test can read it.
         #[cfg(debug_assertions)]
@@ -1590,6 +1675,11 @@ impl HostSession {
             self.unplayable.clear();
         }
         self.emit(now, by, op, event, out);
+        // Guests must see the new track before an offset change. A seek
+        // on the outgoing track would delay loading the new one.
+        if rotate && crate::voice::advance(&mut self.voices) {
+            self.broadcast_voices(out);
+        }
     }
 
     /// Same item, new timeline.
@@ -1629,6 +1719,7 @@ impl HostSession {
         if std::mem::take(self.adverts.get_mut(who)) {
             self.emit(now, None, None, Event::Advert { who, on: false }, out);
         }
+        self.forget_voice(who, out);
         self.asks.left(who);
         let participant = Participant { id: who, profile: seat.profile, presence: Presence::Gone };
         let change = ParticipantChange::Left;
@@ -1655,6 +1746,11 @@ impl HostSession {
                 Outcome::Applied
             }
         }
+    }
+
+    /// Who caused the last `reordered` event, and the queue revision it made.
+    pub const fn reordered(&self) -> Option<(u64, ParticipantId)> {
+        self.reordered
     }
 
     /// Announce something that leaves the queue's order as it is.
@@ -1692,6 +1788,9 @@ impl HostSession {
         out: &mut Vec<HostOutput>,
     ) {
         self.seq += 1;
+        if let (Event::Reordered { .. }, Some(who)) = (&ev, by) {
+            self.reordered = Some((rev, who));
+        }
         if let Event::Offer { end: Some(end), .. } = &ev {
             self.offer_ends += 1;
             self.offer_end = Some(*end);
