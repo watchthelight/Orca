@@ -499,8 +499,13 @@ textarea {
   filter: invert(94%) sepia(6%) saturate(400%) hue-rotate(330deg) var(--icon-shadow);
 }
 
-html:has(.design-root) {
-  color-scheme: normal;
+/* Opt out of browser forced dark (Chrome Auto Dark, Samsung Internet, WebViews).
+   The page paints its own dark theme, so the chosen scheme is declared with only. */
+:root {
+  color-scheme: only light;
+}
+html[data-theme="dark"] {
+  color-scheme: only dark;
 }
 @media (max-width: 480px) {
   .design-root .design-header .design-wordmark > span:last-child {

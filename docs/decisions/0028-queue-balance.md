@@ -125,6 +125,20 @@ refusal against a host before minor 9; the footer button with its reasons, the n
 screen reader lines, and the lab states `queue-balance`, `queue-balanced` and
 `queue-balance-old-host`; the phone page button; the changelog and PROJECT_STATE.
 
+Passed live (2026-12-17, two copies of the native program on one computer, simulated players,
+own data folders, driven through UI Automation by control names; screenshots kept outside the
+repository): the host made a Pod, the guest joined by its code over the real transport, the host
+added four tracks and the guest two, so the upcoming queue was A A A B B behind a playing track.
+Balance pressed on the guest gave, on both sides, the identical order playing, A, B, A, B, A
+(round-robin per this record, the playing track unmoved). The host's side read "Bob balanced the
+queue" and the guest's "Queue balanced" in the queue's live region. Pressed again, the order did
+not change. With "Guests can change the queue" turned off on the host, the guest's tool row was
+replaced by "The host has locked the queue." Found and fixed: an off icon button (Balance,
+Shuffle, the lyrics button) was dim with a tooltip but still enabled and undescribed for UI
+Automation; it now announces the off state and the reason while keeping its tab stop (`orca-interface`
+`tests/names.rs`, Passed simulation; not seen again live, to avoid restarting the copies).
+Not tested live: the host pressing Balance, an older host, and a Pod of three or more.
+
 Next: a run of two computers, one of them on 2.5.6, to see the older host's answer to the
 button and an older guest's view of a balance. The first number of this record was 0026 and
 was moved to 0028 on the coordinator's word.
