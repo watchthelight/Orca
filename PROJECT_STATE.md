@@ -3,6 +3,32 @@
 
 Last updated: 2026-12-20.
 
+## Published 3.1.52 (2026-12-21 00:40 UTC)
+
+Tag v3.1.52 at 668afae includes [Pod admission](#pod-admission-switch-2026-12-20)
+at abe6dbd, [TIDAL fixes](#tidal-retest-2026-12-20) at 1be7147 and
+[web player recovery](#youtube-music-retest-2026-12-20) at a637942.
+The release pre-commit run passed 1367 Rust tests with 40 ignored and
+379 desktop tests with one expected failure. Svelte reported no errors
+or warnings. scripts/checks/protocol_fixtures.py checked 216 files.
+
+- Passed live. [Run 50700597068](https://github.com/watchthelight/Orca/actions/runs/50700597068)
+  built and signed the native app. Windows startup, installation,
+  uninstall and upgrade from signed 3.1.51 passed. The opening window
+  still extended past the right and bottom edges in the screenshot
+  of the 1024 by 768 desktop. No local test VM was available.
+- The draft notes matched docs/releases/v3.1.52.md. All four GitHub
+  digests and all three SHA-256 sums matched the downloads. Authenticode
+  showed a valid timestamped signature from the same publisher as
+  3.1.51. File and product versions were 3.1.52. The update example
+  verified the signature and embedded-scripts.mjs checked 20 scripts.
+  `gh attestation verify` matched the program, update list and notices
+  to the release workflow, tag and commit.
+- Passed live. The public update check from 3.1.51 offered 3.1.52.
+  `update fetch 3.1.51 target/audit52/update` verified 40149264 bytes
+  and placed the file in a scratch folder. Get-FileHash matched it to
+  the draft. No website or service deployment.
+
 ## YouTube Music retest (2026-12-20)
 
 At a637942 on Windows 11 build 26200 with Edge 159.0.4402.72. Keep
