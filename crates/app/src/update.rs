@@ -1,13 +1,13 @@
 // <wtl> project: orca | file: crates/app/src/update.rs | author: watchthelight </wtl>
-//! "Check for updates" in the settings.
+//! Updates for the running program and the registered installation.
 //!
-//! Orca asks the release page only when the listener presses the button, and replaces itself
-//! only at a second press. What makes an update trustworthy is in `orca_update`: the release
+//! Checking for an update never installs it. What makes an update trustworthy
+//! is in `orca_update`: the release
 //! page's own hosts, a signature of the release key over the program, its name and its version,
 //! and never an older version.
 
+use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use orca_update::Offer;
@@ -22,31 +22,52 @@ const CURRENT: &str = env!("CARGO_PKG_VERSION");
 #[derive(Debug, Default)]
 pub struct Updates {
     offer: Mutex<Option<Offer>>,
-    busy: AtomicBool,
+    installed_offer: Mutex<Option<Offer>>,
+    // Installation, removal and signed updates must not overlap.
+    changing: tokio::sync::Mutex<()>,
 }
 
 /// What a check found.
 #[derive(Debug, Clone, Serialize)]
 pub struct UpdateState {
-    pub current: &'static str,
+    pub current: String,
     /// A newer version on the release page, or none.
     pub latest: Option<String>,
     /// Whether this copy can replace itself. A development build cannot.
     pub installable: bool,
 }
 
-fn current() -> Result<semver::Version, String> {
-    semver::Version::parse(CURRENT).map_err(|_| "this build has no readable version".to_owned())
+fn installed_copy() -> Result<(PathBuf, String), String> {
+    orca_install::installed()
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "Orca is no longer installed.".to_owned())
 }
 
-/// Asks the release page for a newer version.
-pub async fn check(updates: &Updates) -> Result<UpdateState, String> {
-    let offer = orca_update::check(&current()?).await.map_err(|error| error.to_string())?;
-    let latest = offer.as_ref().map(|offer| offer.version.to_string());
-    if let Ok(mut kept) = updates.offer.lock() {
-        *kept = offer;
+fn version(value: &str) -> Result<semver::Version, String> {
+    semver::Version::parse(value).map_err(|_| "Orca has no readable version.".to_owned())
+}
+
+impl Updates {
+    pub(crate) fn begin_change(&self) -> Result<tokio::sync::MutexGuard<'_, ()>, String> {
+        self.changing
+            .try_lock()
+            .map_err(|_| "Orca is already changing this installation.".to_owned())
     }
-    Ok(UpdateState { current: CURRENT, latest, installable: !cfg!(debug_assertions) })
+
+    // A background check for the running download cannot replace the offer
+    // the user is looking at for their installed copy.
+    fn offer(&self, installed: bool) -> &Mutex<Option<Offer>> {
+        if installed { &self.installed_offer } else { &self.offer }
+    }
+}
+
+/// Ask for a release newer than the intended copy.
+pub async fn check(updates: &Updates, installed: bool) -> Result<UpdateState, String> {
+    let current = if installed { installed_copy()?.1 } else { CURRENT.to_owned() };
+    let offer = orca_update::check(&version(&current)?).await.map_err(|error| error.to_string())?;
+    let latest = offer.as_ref().map(|offer| offer.version.to_string());
+    *updates.offer(installed).lock().map_err(|_| "Could not save the update.")? = offer;
+    Ok(UpdateState { current, latest, installable: !cfg!(debug_assertions) })
 }
 
 /// Where an install stands. `received` and `total` count bytes of the download; `total` is
@@ -67,16 +88,14 @@ fn tell(app: &App, step: &'static str, received: u64, total: Option<u64>) {
 }
 
 /// Downloads the version the last check found, checks its signature and puts it in place of
-/// this program, telling the page each step. The caller starts Orca again afterwards.
-pub async fn install(app: &App, updates: &Updates) -> Result<(), String> {
+/// the selected copy, telling the page each step. The caller starts that copy afterwards.
+pub async fn install(app: &App, updates: &Updates, installed: bool) -> Result<PathBuf, String> {
     if cfg!(debug_assertions) {
         return Err("debug_build".to_owned());
     }
-    let offer = updates.offer.lock().ok().and_then(|kept| kept.clone());
+    let offer = updates.offer(installed).lock().ok().and_then(|kept| kept.clone());
     let offer = offer.ok_or("no newer version was found by the last check")?;
-    if updates.busy.swap(true, Ordering::SeqCst) {
-        return Err("an update is being installed already".to_owned());
-    }
+
     let done = async {
         let mut last: Option<Instant> = None;
         let mut announced = None;
@@ -94,21 +113,32 @@ pub async fn install(app: &App, updates: &Updates) -> Result<(), String> {
         let size = program.len() as u64;
         log::info!(target: "orca::update", "downloaded {size} bytes of {announced:?}; signature holds");
         tell(app, "installing", size, Some(size));
-        let running = std::env::current_exe()
-            .map_err(|error| format!("this program's file was not found: {error}"))?;
-        tokio::task::spawn_blocking(move || orca_update::place(&running, &program))
+        let target = if installed {
+            let (path, current) = installed_copy()?;
+            if offer.version <= version(&current)? {
+                return Err("The installed copy is already up to date.".to_owned());
+            }
+            if app.in_pod() {
+                return Err("in_pod".to_owned());
+            }
+            path
+        } else {
+            std::env::current_exe()
+                .map_err(|error| format!("this program's file was not found: {error}"))?
+        };
+        let destination = target.clone();
+        tokio::task::spawn_blocking(move || orca_update::place(&destination, &program))
             .await
             .map_err(|error| format!("the work stopped: {error}"))?
             .map_err(|error| error.to_string())?;
         tell(app, "restarting", size, Some(size));
         log::info!(target: "orca::update", "version {} in place; restarting", offer.version);
-        Ok(())
+        Ok(target)
     }
     .await;
     if let Err(error) = &done {
         log::warn!(target: "orca::update", "install failed: {error}");
     }
-    updates.busy.store(false, Ordering::SeqCst);
     done
 }
 
@@ -116,5 +146,39 @@ pub async fn install(app: &App, updates: &Updates) -> Result<(), String> {
 pub fn clear_leftover() {
     if let Ok(running) = std::env::current_exe() {
         orca_update::clear_leftover(&running);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_portable_check_cannot_clear_an_installed_offer() {
+        let updates = Updates::default();
+        let release = serde_json::json!({
+            "version": "2.5.6",
+            "platforms": { "windows-x86_64": {
+                "url": format!("{}v2.5.6/Orca.exe", orca_update::RELEASES),
+                "signature": "test",
+            } }
+        })
+        .to_string();
+        for (installed, current) in [(true, "2.5.0"), (false, "2.5.6")] {
+            let from = version(current).expect("version");
+            *updates.offer(installed).lock().expect("offer") =
+                orca_update::read_list(&release, &from).expect("release");
+        }
+        assert!(updates.offer(true).lock().expect("installed").is_some());
+        assert!(updates.offer(false).lock().expect("running").is_none());
+    }
+
+    #[test]
+    fn only_one_change_can_run_at_a_time() {
+        let updates = Updates::default();
+        let guard = updates.begin_change().expect("first");
+        assert!(updates.begin_change().is_err());
+        drop(guard);
+        assert!(updates.begin_change().is_ok());
     }
 }
