@@ -190,7 +190,9 @@ gh api repos/actions/checkout/commits/v7.0.1 --jq .sha
 3. Take the network records again (docs/evidence/network/README.md).
 4. Check the release commit and the local test results. Use the tag run for the build,
    signing and Windows checks. Skip the separate trial unless the owner requests one.
-5. Tag the commit and push the tag: `git tag v0.1.0`, then `git push origin v0.1.0`. A pushed tag
+5. Merge the release pull request after CI passes. Run `git fetch origin main` and verify the
+   version on `origin/main`. Tag the tested commit there with `git tag v0.1.0 origin/main`,
+   then `git push origin v0.1.0`. The workflow checks that main contains the commit. A pushed tag
    is never moved. If something is wrong with it, the next version fixes it.
 6. The run leaves a draft. Read it, download the files, check them as above and with
    `update verify`, start the program once and run a copy named `Orca-Install.exe` over an

@@ -6,6 +6,19 @@ Read PROJECT_STATE.md first: it says which gate is open, what is done and what c
 directive at docs/prompts/orca-directive.md is the source of every requirement. Read the section that
 covers the work at hand before changing anything, and quote it when a requirement is in doubt.
 
+## Keep main current
+
+Start each task from a fresh `origin/main`. Push each green commit and
+open a pull request to `main`. Resolve conflicts with other contributors,
+run CI and merge the reviewed work. Fetch again and verify that the
+result is on `origin/main` before reporting completion. If review or CI
+is pending, give the pull request link and the outstanding check.
+Do not start another audit from an unmerged branch.
+
+Release only with the owner's approval. Tag the tested commit on
+`origin/main`. Include audit evidence, TODO updates and post-release
+records in the same workflow. Keep the linked GitHub issues current.
+
 ## Identity and commits
 
 - Author is `watchthelight <admin@watchthelight.org>`, set locally in this clone. Check
