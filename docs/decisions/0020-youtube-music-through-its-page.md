@@ -39,8 +39,11 @@ Chrome, with:
 The listener signs in to their Google account in that window, once, if they want Premium or
 their own recommendations. Orca never sees the sign-in: it lives in the window's profile.
 
-"Restart" closes only that browser, through its own port (`Browser.close`), never by program
-name: other Edge windows of the listener share the name `msedge.exe`.
+"Restart" closes only the player tab through its own port (`Page.close`). The
+2026-12-20 audit found that `Browser.close` also ended unrelated tabs in the same
+profile. Orca now waits for the player tab to disappear before reopening it in
+the same profile. If several player tabs match, close the extras before trying
+again. Apple Music and SoundCloud use the same restart path.
 
 ## What Orca does through the page
 
@@ -58,7 +61,7 @@ its first frame, then puts the mute back. A track is never heard on its way to i
 
 Nothing goes through the Windows mixer or the media controls for YouTube Music. Its sound plays
 from the browser, whose mixer entry and media session other pages of the same browser can share,
-so the page itself is watched, four times a second (`crates/players/src/win/youtube_music.rs`).
+so the page itself is watched, four times a second (`crates/players/src/win/web.rs`).
 The one exception is the cover the media controls hand Windows, which is read only when its
 title is the track's (`MSEdge.music.youtube.com_`, the name Edge gives an app window).
 

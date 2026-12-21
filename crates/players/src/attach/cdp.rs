@@ -278,6 +278,15 @@ impl Page {
         self.stream.read_exact(into).await.map(|_| ()).map_err(|_| AttachError::Closed)
     }
 
+    /// Close this page only. Chromium can close its socket before the reply.
+    pub(super) async fn close_page(&mut self) -> Result<(), AttachError> {
+        let asked = self.call("Page.close", json!({}));
+        match timeout(ANSWER, asked).await.map_err(|_| AttachError::Timeout)? {
+            Ok(_) | Err(AttachError::Closed) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Asks the browser to close all its windows and end, and does not wait for an answer: the
     /// connection ends with the browser.
     pub(super) async fn close_browser(&mut self) -> Result<(), AttachError> {

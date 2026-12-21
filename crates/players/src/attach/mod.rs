@@ -31,6 +31,8 @@
 mod cdp;
 pub mod liminal_window;
 pub mod spotify_queue;
+#[cfg(all(test, windows))]
+mod web_tests;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -294,18 +296,39 @@ async fn page_of(target: &Target) -> Result<String, AttachError> {
         return Err(AttachError::Wrong("another program holds the port".into()));
     }
     let list = cdp::get_json(target.port, "/json/list").await?;
-    list.as_array()
-        .into_iter()
-        .flatten()
-        .find(|entry| {
-            entry.get("type").and_then(Value::as_str) == Some("page")
-                && entry.get("url").and_then(Value::as_str).is_some_and(|url| {
-                    url.starts_with(target.page) && url.ends_with(target.page_end)
-                })
-        })
-        .and_then(|entry| entry.get("id").and_then(Value::as_str))
-        .map(str::to_owned)
-        .ok_or_else(|| AttachError::Wrong("the player shows no page of its own yet".into()))
+    matching_page(target, &list)
+}
+
+fn matching_page(target: &Target, list: &Value) -> Result<String, AttachError> {
+    let mut pages = list.as_array().into_iter().flatten().filter(|entry| {
+        entry["type"] == "page"
+            && entry["url"]
+                .as_str()
+                .is_some_and(|url| url.starts_with(target.page) && url.ends_with(target.page_end))
+    });
+    let id = pages
+        .next()
+        .and_then(|entry| entry["id"].as_str())
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| AttachError::Wrong("the player shows no page of its own yet".into()))?;
+    // Chromium does not promise stable ordering. Never switch controls
+    // or a restart to another tab just because it moved to the front.
+    if matches!(target.page, YOUTUBE_MUSIC | APPLE_MUSIC | SOUNDCLOUD) && pages.next().is_some() {
+        return Err(AttachError::Refused("Close extra player tabs and try again.".into()));
+    }
+    Ok(id.to_owned())
+}
+
+/// Opening a closed app is fine. Do not create another window when the
+/// browser is slow or the player has more than one possible target.
+#[cfg(windows)]
+pub(crate) async fn web_open(provider: ProviderKind) -> Result<bool, AttachError> {
+    let target = target(provider).ok_or(AttachError::Closed)?;
+    match page_of(&target).await {
+        Ok(_) => Ok(true),
+        Err(AttachError::Closed | AttachError::Wrong(_)) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// Whether the player runs with its debugging port and shows its page.
@@ -458,19 +481,33 @@ pub(crate) async fn control(
     Ok(level.filter(|level| (0.0..=1.0).contains(level)).map(|level| level as f32))
 }
 
-/// Closes the browser that Orca opened for the player, through its debugging port: its windows
-/// and nothing else. Only a player that is a web page runs in a browser of its own; for the others this does
-/// nothing and says so.
+/// Closes only the player page. The same profile may have other windows.
 pub async fn close_browser(provider: ProviderKind) -> Result<(), AttachError> {
     if web_page(provider).is_none() {
         return Err(AttachError::Refused("only a window Orca opened is closed this way".into()));
     }
     let target = target(provider).ok_or(AttachError::Closed)?;
-    // The page has to be the player's, so that a browser someone else opened on the port is
-    // never closed.
-    page_of(&target).await?;
-    let mut browser = cdp::Page::open_browser(target.port).await?;
-    browser.close_browser().await
+    close_web_page(&target).await
+}
+
+async fn close_web_page(target: &Target) -> Result<(), AttachError> {
+    let id = page_of(target).await?;
+    let mut page = cdp::Page::open(target.port, &id).await?;
+    page.close_page().await?;
+    // A beforeunload dialog can keep the old player alive. Do not launch
+    // another copy or claim a successful restart while it is still there.
+    let gone = async {
+        loop {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            match page_of(target).await {
+                Err(AttachError::Closed | AttachError::Wrong(_)) => return Ok(()),
+                Ok(current) if current != id => return Ok(()),
+                Ok(_) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(6), gone).await.map_err(|_| AttachError::Timeout)?
 }
 
 /// What the player's page shows now, for a player that is watched through its page alone
@@ -743,6 +780,25 @@ mod tests {
             !all.iter()
                 .any(|a| a.contains("incognito") || a.contains("inprivate") || a.contains("guest"))
         );
+    }
+
+    #[test]
+    fn youtube_music_only_controls_one_unambiguous_player_page() {
+        use serde_json::json;
+        let player = target(ProviderKind::YoutubeMusic).expect("player");
+        let mut list = json!([
+            {"type": "page", "id": "other", "url": "https://music.youtube.com.example/"},
+            {"type": "iframe", "id": "frame", "url": YOUTUBE_MUSIC},
+            {"type": "page", "id": "login", "url": "https://accounts.google.com/"}
+        ]);
+        assert!(matches!(matching_page(&player, &list), Err(AttachError::Wrong(_))));
+        let tab = json!({"type": "page", "id": "one", "url": "https://music.youtube.com/watch"});
+        list.as_array_mut().expect("list").push(tab);
+        assert_eq!(matching_page(&player, &list).expect("one page"), "one");
+        list.as_array_mut()
+            .expect("list")
+            .push(json!({"type":"page","id":"two","url":YOUTUBE_MUSIC}));
+        assert!(matches!(matching_page(&player, &list), Err(AttachError::Refused(_))));
     }
 
     #[test]

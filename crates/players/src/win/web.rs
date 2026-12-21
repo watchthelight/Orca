@@ -191,19 +191,29 @@ pub(super) fn refused(error: AttachError) -> CommandError {
     }
 }
 
+// A single slow poll can recover. After a longer gap stop projecting an
+// old play position or advertising a commercial that has gone away.
+const STALE_PAGE: Duration = Duration::from_secs(5);
+
+fn page_gone(error: &AttachError, unanswered: Duration) -> bool {
+    matches!(error, AttachError::Closed | AttachError::Wrong(_)) || unanswered >= STALE_PAGE
+}
+
 /// Asks the page what it shows, a few times a second, and publishes what changed. Keeps a mute
 /// the listener holds: the page takes its mute off when the listener presses its own button.
 async fn look(provider: ProviderKind, shared: Arc<Shared>) {
     let mut changed = 0u64;
+    let mut answered = Instant::now();
     loop {
         let asked = Instant::now();
         let answer = attach::page_state(provider).await;
         // The page's position is from the middle of the question, more or less.
-        let at = asked + asked.elapsed() / 2;
         let now = Instant::now();
+        let at = asked + (now - asked) / 2;
         let last = shared.tx.borrow().clone();
         let next = match answer {
             Ok(answer) => {
+                answered = now;
                 let seen = read(provider, &answer);
                 let advert = answer.get("state").and_then(Value::as_str) == Some("advert");
                 shared.advert.store(advert, Ordering::Relaxed);
@@ -213,15 +223,15 @@ async fn look(provider: ProviderKind, shared: Arc<Shared>) {
                 } else if left_muted(provider, holds, seen.muted) {
                     let _ = attach::control(provider, Control::Mute(false)).await;
                 }
-                worth_publishing(&last, &seen, now).then(|| Observation {
+                // Compare and publish the position at the same instant.
+                worth_publishing(&last, &seen, at).then(|| Observation {
                     state: seen.state,
                     position: seen.position_ms.map(|ms| Position { ms, at }),
                     track: seen.track,
                     changed: 0,
                 })
             }
-            // No window, or a window that shows no page of its own yet.
-            Err(AttachError::Closed | AttachError::Wrong(_)) => {
+            Err(error) if page_gone(&error, now - answered) => {
                 shared.advert.store(false, Ordering::Relaxed);
                 (last.state != PlayerState::Absent).then(|| Observation::new(PlayerState::Absent))
             }
@@ -395,6 +405,23 @@ mod tests {
             "artists": ["C418"], "album": "Minecraft - Volume Alpha",
             "durationMs": 215_000, "positionMs": position, "level": 0.5, "muted": false,
         })
+    }
+
+    #[test]
+    fn youtube_music_brief_timeouts_do_not_hide_a_player_but_stale_pages_expire() {
+        assert!(page_gone(&AttachError::Closed, Duration::ZERO));
+        assert!(page_gone(&AttachError::Wrong("closed tab".into()), Duration::ZERO));
+        for error in [
+            AttachError::Timeout,
+            AttachError::Page("loading".into()),
+            AttachError::Refused("busy".into()),
+        ] {
+            assert!(!page_gone(&error, LOOK_EVERY));
+            assert!(page_gone(&error, STALE_PAGE));
+        }
+        let absent = Observation::new(PlayerState::Absent);
+        let reopened = read(PROVIDER, &answer("playing", 5400));
+        assert!(worth_publishing(&absent, &reopened, Instant::now()));
     }
 
     #[test]

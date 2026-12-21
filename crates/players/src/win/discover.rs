@@ -394,7 +394,7 @@ async fn launch_qobuz() -> Result<Option<u32>, LaunchError> {
 /// in the player's own profile, with its debugging port. A window that is open already is left
 /// as it is; a second start would open a second window in the same browser.
 async fn launch_web(provider: ProviderKind) -> Result<Option<u32>, LaunchError> {
-    if attach::reachable(provider).await {
+    if attach::web_open(provider).await.map_err(|e| LaunchError::Failed(e.to_string()))? {
         return Ok(None);
     }
     let path = attach::program_path(provider)
@@ -426,15 +426,9 @@ pub async fn open_liminal_window() -> Result<(), LaunchError> {
 /// playing, so it is only done when the listener asks for it.
 pub async fn restart(provider: ProviderKind) -> Result<(), LaunchError> {
     if attach::web_page(provider).is_some() {
-        // Only the browser Orca opened is closed, through its own port. It closes as a browser
-        // does when its last window is closed, so what it keeps (the sign-in) is written first.
-        if attach::close_browser(provider).await.is_ok() {
-            for _ in 0..40 {
-                if !attach::reachable(provider).await {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(150)).await;
-            }
+        match attach::close_browser(provider).await {
+            Ok(()) | Err(attach::AttachError::Closed | attach::AttachError::Wrong(_)) => {}
+            Err(error) => return Err(LaunchError::Failed(error.to_string())),
         }
         return launch(provider).await;
     }
