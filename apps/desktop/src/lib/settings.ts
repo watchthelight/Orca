@@ -50,3 +50,7 @@ export function readPlace(latText: string, lonText: string): Place {
   if (!(a >= -90 && a <= 90) || !(b >= -180 && b <= 180)) return { kind: "range" };
   return { kind: "place", lat: a, lon: b };
 }
+
+/** What became of a name saved in Settings: null when it was kept and, in a Pod, shown there.
+ *  Otherwise whether this computer kept it, and why it was not kept or not shown, in words. */
+export type NameResult = null | { kept: boolean; why: string };

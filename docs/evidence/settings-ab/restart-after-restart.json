@@ -1,0 +1,64 @@
+{
+ "at": "2026-12-15T03:14:50.760Z",
+ "mode": "snap",
+ "before": {
+  "profile": [
+   {
+    "name": "",
+    "type": "text",
+    "disabled": false,
+    "state": "Audit name"
+   }
+  ],
+  "player": [],
+  "sky": [
+   {
+    "name": "Follow the sun",
+    "type": "checkbox",
+    "disabled": false,
+    "state": true
+   },
+   {
+    "name": "Light the window with the cover",
+    "type": "checkbox",
+    "disabled": false,
+    "state": false
+   },
+   {
+    "name": "Latitude",
+    "type": "text",
+    "disabled": false,
+    "state": "35.08"
+   },
+   {
+    "name": "Longitude",
+    "type": "text",
+    "disabled": false,
+    "state": "-106.65"
+   }
+  ],
+  "privacy": [
+   {
+    "name": "Send usage counts",
+    "type": "checkbox",
+    "disabled": false,
+    "state": false
+   },
+   {
+    "name": "Show Orca in my Discord status",
+    "type": "checkbox",
+    "disabled": true,
+    "state": false
+   }
+  ],
+  "updates": [
+   {
+    "name": "Check for updates automatically",
+    "type": "checkbox",
+    "disabled": false,
+    "state": false
+   }
+  ],
+  "help": []
+ }
+}

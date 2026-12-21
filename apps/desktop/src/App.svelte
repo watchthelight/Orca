@@ -47,6 +47,7 @@
   import Pod from "./screens/Pod.svelte";
   import Settings from "./screens/Settings.svelte";
   import Standby from "./screens/Standby.svelte";
+  import type { NameResult } from "./lib/settings";
   import { paneFor, type Entry, type Pane } from "./lib/settings";
   import { reducedMotion } from "./lib/motion";
   import { startRemoteTheme } from "./lib/remotetheme";
@@ -465,18 +466,19 @@
   }
 
   /** A name saved in Settings: kept on this computer and, in a Pod, shown there at once through
-   * the engine's rename. Resolves with null, or with why not, in words. */
-  async function renamed(value: string): Promise<string | null> {
+   * the engine's rename. Resolves with null, or with whether it was kept here and why the Pod
+   * did not take it, in words (screens/Settings.svelte words the two cases apart). */
+  async function renamed(value: string): Promise<NameResult> {
     try {
       storeName(value);
     } catch (error) {
-      return settingsWords.notSaved(shell.reason(error));
+      return { kept: false, why: shell.reason(error) };
     }
     name = value;
     void tellFriends();
     if (view === null || view.stage === "over") return null;
     const refusal = await session.send({ do: "rename", name: value });
-    return refusal === null ? null : settingsWords.nameNotInPod(refusalWords(view, refusal));
+    return refusal === null ? null : { kept: true, why: refusalWords(view, refusal) };
   }
 
   /** Creates a Pod, or joins the one `invitation` names. */

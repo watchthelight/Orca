@@ -16,8 +16,8 @@ const providerNames: Record<string, string> = {
 export const friends = {
   // Settings
   title: "Friends",
-  settingsLine:
-    "Friends use Orca's report service: it keeps your name, color and picture, your friends and whether you are online. What you play is sent only if you keep your time together there (below).",
+  settingsLine: "Orca's service keeps your name, color, picture, friends and online status. " +
+    "Not what you play, unless you keep time together.",
   turnOn: "Use friends",
   showOnline: "Show friends when I'm online",
   listPod: "List my Pod under Join a Pod",
@@ -25,8 +25,7 @@ export const friends = {
     "Anyone using Orca can see your name, color, picture and service. If you turn off Pod approval, anyone who sees the listing can join automatically.",
   forget: "Forget my Orca id",
   forgetTitle: "Forget your Orca id?",
-  forgetLine:
-    "Your friends, requests and time together are deleted, here and on the report service. A new id is made if you turn friends on again.",
+  forgetLine: "Deletes your friends, requests and time together, here and on Orca's service.",
   forgetYes: "Forget",
   forgetNo: "Keep",
   forgotten: "Your Orca id and everything kept about it are deleted.",
@@ -37,7 +36,7 @@ export const friends = {
   offLine: "Friends are off. Turn them on in Settings to add friends and see who is online.",
   toSettings: "Open Settings",
   yourCode: "Your friend code",
-  codeLine: "Give it to someone you want as a friend. It works for a day.",
+  codeLine: "Works for a day.",
   newCode: "Make a code",
   /** The same button once a code stands there: the old one stops being shown. */
   anotherCode: "New code",
@@ -62,7 +61,7 @@ export const friends = {
   accept: "Accept",
   decline: "Decline",
   cancelRequest: "Cancel request",
-  none: "No friends yet. Share your code, or add the people you share a Pod with.",
+  none: "No friends yet. Add someone with their code.",
   online: "Online",
   offline: "Not online",
   hosting: (provider: string, people: number, seats: number) =>
@@ -70,7 +69,7 @@ export const friends = {
   join: "Ask to join",
   remove: "Remove",
   removeTitle: (name: string) => `Remove ${name} as a friend?`,
-  removeLine: "Your time together is deleted for both of you. You can be friends again with a new code.",
+  removeLine: "Deletes your time together here and on Orca's service. Their computer keeps its own count.",
   removeYes: "Remove",
   removeNo: "Keep",
   together: (listened: number, pods: number) =>
@@ -82,7 +81,8 @@ export const friends = {
   offInSettings: "Friends are off. Turn them on in Friend settings.",
   shareStats: "Keep our time together on Orca's service",
   shareStatsLine:
-    "With this on, and only for friends who turned it on too, Orca's service keeps your time together, your Pods, the days you listened, and the titles and artists of songs you played together, so they follow you to another computer. Turning it off deletes them.",
+    "Only with friends who turn it on too. Orca's service keeps your time, Pods and the songs you " +
+    "played together. Off deletes them there, for you and those friends.",
   monthTitle: "This month",
   monthTime: (ms: number) => `${hoursOf(ms)} in Pods`,
   monthMost: (name: string, ms: number) => `Most with ${name === "" ? "a friend" : name}, ${hoursOf(ms)}`,
