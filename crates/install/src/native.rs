@@ -64,7 +64,7 @@ pub fn copy(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 fn with_link<T>(use_link: impl FnOnce(IShellLinkW, IPersistFile) -> Result<T>) -> Result<T> {
-    // SAFETY: this runs before Tauri starts. Release both interfaces on their creating
+    // SAFETY: release both interfaces on their creating
     // thread before balancing each successful initialization, including S_FALSE.
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
@@ -137,7 +137,7 @@ pub fn run_uninstaller(uninstaller: &Path, dir: &Path) -> io::Result<()> {
 /// or in another case: the temp folder of a CI runner is `RUNNER~1`, and a profile folder can
 /// be. Compare what the two names resolve to. A name that resolves to nothing equals only
 /// itself.
-fn same_file(a: &Path, b: &Path) -> bool {
+pub(super) fn same_file(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,

@@ -168,6 +168,24 @@ export function clearMatches(): Promise<number> {
   return invoke<number>("clear_matches");
 }
 
+/** The installed version is independent of the running executable's version. */
+export interface InstallationState {
+  version: string | null;
+}
+
+/** Development builds have no installation controls. */
+export function installationState(): Promise<InstallationState | null> {
+  return invoke<InstallationState | null>("installation_state");
+}
+
+export function installOrca(): Promise<void> {
+  return invoke("install_orca");
+}
+
+export function uninstallOrca(): Promise<void> {
+  return invoke("uninstall_orca");
+}
+
 /** Null for copies without a per-user installation. */
 export function desktopShortcut(enabled: boolean | null = null): Promise<boolean | null> {
   return invoke<boolean | null>("desktop_shortcut", { enabled });
@@ -183,8 +201,8 @@ export interface UpdateState {
 }
 
 /** Asks the release page for a newer version. Nothing asks it but this. */
-export async function updateCheck(): Promise<UpdateState> {
-  const found = await invoke<unknown>("update_check");
+export async function updateCheck(installed = false): Promise<UpdateState> {
+  const found = await invoke<unknown>("update_check", { installed });
   if (typeof found !== "object" || found === null) throw new Error(words.badFacts);
   const { current, latest, installable } = found as Record<string, unknown>;
   if (typeof current !== "string" || (latest !== null && typeof latest !== "string")) {
@@ -198,8 +216,8 @@ export async function updateCheck(): Promise<UpdateState> {
  * starts Orca again. During a Pod it fails with `in_pod` unless `endPod` says the person agreed to
  * end the Pod for it.
  */
-export function updateInstall(endPod = false): Promise<void> {
-  return invoke("update_install", { endPod });
+export function updateInstall(endPod = false, installed = false): Promise<void> {
+  return invoke("update_install", { endPod, installed });
 }
 
 /** The license texts that came with this copy. Rejects with "missing" when none did. */

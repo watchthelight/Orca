@@ -394,9 +394,18 @@ fn previous_install_or_shortcut_is_left_alone() -> Result<()> {
 // process here can touch the real Start menu or the Installed apps key.
 #[test]
 fn running_download_moves_relaunches_and_uninstalls() -> Result<()> {
+    exercise_download(SETUP)
+}
+
+#[test]
+fn running_portable_copy_installs_relaunches_and_uninstalls() -> Result<()> {
+    exercise_download("Orca.exe")
+}
+
+fn exercise_download(name: &str) -> Result<()> {
     let sandbox = Sandbox::new()?;
     let install = sandbox.install();
-    let source = sandbox.root.path().join(SETUP);
+    let source = sandbox.root.path().join(name);
     fs::copy(env::current_exe()?, &source)?;
     let run = |program: &Path, stage: &str| -> Result<()> {
         let output = Command::new(program)
@@ -409,7 +418,7 @@ fn running_download_moves_relaunches_and_uninstalls() -> Result<()> {
         Ok(())
     };
     run(&source, "setup")?;
-    assert!(!source.exists());
+    assert_eq!(source.exists(), name != SETUP);
     assert!(install.owns_entry());
     assert!(native::points_to(&install.shortcut, &install.program)?);
     assert!(sandbox.root.path().join("launched").is_file());
@@ -435,6 +444,7 @@ fn running_download_moves_relaunches_and_uninstalls() -> Result<()> {
     assert!(sandbox.user.open(ENTRY).is_err());
     assert!(sandbox.user.open(SCHEME).is_ok());
     assert_eq!(fs::read(data)?, b"user settings");
+    assert_eq!(source.exists(), name != SETUP);
     Ok(())
 }
 
@@ -467,15 +477,21 @@ fn child_process() -> Result<()> {
     let path = env::current_exe()?;
     match env::var("ORCA_TEST_STAGE")?.as_str() {
         "setup" => {
-            assert_eq!(path, root.join(SETUP));
-            install.install(&path, &no_legacy, |program| {
+            let launch = |program: &Path| -> io::Result<()> {
                 let status = Command::new(program)
                     .args(["--exact", "tests::child_process"])
                     .env("ORCA_TEST_STAGE", "installed")
                     .status()?;
                 assert!(status.success());
                 Ok(())
-            })?;
+            };
+            if installer(&path) {
+                assert_eq!(path, root.join(SETUP));
+                install.install(&path, &no_legacy, launch)?;
+            } else {
+                assert_eq!(path, root.join("Orca.exe"));
+                install.place(&path, launch, Placement::Portable)?;
+            }
         }
         "installed" => {
             assert_eq!(path, install.program);
@@ -487,5 +503,74 @@ fn child_process() -> Result<()> {
         }
         _ => panic!("unexpected child"),
     }
+    Ok(())
+}
+
+#[test]
+fn portable_copy_can_install_and_remove_only_its_registered_copy() -> Result<()> {
+    let sandbox = Sandbox::new()?;
+    let install = sandbox.install();
+    let download = sandbox.root.path().join("Orca.exe");
+    let desktop = sandbox.root.path().join("Desktop");
+    fs::create_dir(&desktop)?;
+    fs::write(&download, b"portable")?;
+    let handler = sandbox.user.create(format!(r"{SCHEME}\shell\open\command"))?;
+    handler.set_string("", format!("\"{}\" \"%1\"", download.display()))?;
+    assert!(install.installed()?.is_none());
+    assert!(
+        install.place(&download, |_| Err(io::Error::other("launch")), Placement::Portable).is_err()
+    );
+    assert!(install.installed()?.is_none());
+    assert_eq!(fs::read(&download)?, b"portable");
+    install.place(
+        &download,
+        |program| {
+            assert_eq!(fs::read(program)?, b"portable");
+            Ok(())
+        },
+        Placement::Portable,
+    )?;
+    assert_eq!(
+        install.installed()?,
+        Some((install.program.clone(), env!("CARGO_PKG_VERSION").into()))
+    );
+    assert_eq!(handler.get_string("")?, format!("\"{}\" \"%1\"", install.program.display()));
+    assert!(native::points_to(&install.shortcut, &install.program)?);
+    desktop_link(&sandbox.user, &install.program, &desktop, Some(true))?;
+    install.remove(&desktop, false)?;
+    assert!(install.installed()?.is_none());
+    assert!(!desktop.join(LINK).exists() && !install.shortcut.exists());
+    assert_eq!(fs::read(&download)?, b"portable");
+    Ok(())
+}
+
+#[test]
+fn registration_for_another_program_is_not_managed() -> Result<()> {
+    let sandbox = Sandbox::new()?;
+    let install = sandbox.install();
+    fs::create_dir_all(install.program.parent().expect("directory"))?;
+    fs::write(&install.program, b"unregistered")?;
+    sandbox.user.create(ENTRY)?.set_string("UninstallString", "other")?;
+    assert!(install.installed().is_err());
+    assert!(install.remove(sandbox.root.path(), false).is_err());
+    assert_eq!(fs::read(&install.program)?, b"unregistered");
+    Ok(())
+}
+
+#[test]
+fn portable_install_cannot_take_over_a_legacy_install() -> Result<()> {
+    let sandbox = Sandbox::new()?;
+    let download = sandbox.root.path().join("Orca.exe");
+    fs::write(&download, b"portable")?;
+    let install = sandbox.install();
+    // The entry can change between drawing the button and pressing it.
+    assert!(install.installed()?.is_none());
+    let older = Older::make(&sandbox, "0.1.0")?;
+    assert!(install.installed().is_err());
+    assert!(install.place(&download, |_| panic!("launch"), Placement::Portable).is_err());
+    assert!(matches!(install.entry(), Entry::Nsis { .. }));
+    assert!(older.uninstaller.is_file() && older.link.is_file());
+    assert_eq!(fs::read(older.dir.join("Orca.exe"))?, b"old program");
+    assert_eq!(fs::read(download)?, b"portable");
     Ok(())
 }

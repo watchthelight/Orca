@@ -5,4 +5,5 @@ export const home = {
   create: "Create a Pod",
   join: "Join a Pod",
   settings: "Settings",
+  running: (version: string): string => `Running ${version}`,
 } as const;

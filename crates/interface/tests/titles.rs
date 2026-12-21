@@ -163,6 +163,13 @@ const SITES: &[Site] = &[
         native: "screens/settings_panes/beyond.rs",
     },
     Site {
+        file: "ui/Installation.svelte",
+        titles: 1,
+        props: 1,
+        missing: 0,
+        native: "none: a Question",
+    },
+    Site {
         file: "ui/PictureChoice.svelte",
         titles: 2,
         props: 0,
