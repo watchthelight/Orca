@@ -3,6 +3,38 @@
 
 Last updated: 2026-12-20.
 
+## YouTube Music retest (2026-12-20)
+
+At a637942 on Windows 11 build 26200 with Edge 159.0.4402.72. Keep
+3.1.82 open for Google sign-in persistence, actual background playback
+and recovery with the service after closing its window. No audit
+increment. The release uses a patch version.
+
+- Failed before the fix. Restart closed the entire browser. The second
+  tab reported `unrelated tab still open: Closed`. Restart now closes
+  the player page and waits for it to go away. Multiple matching
+  player tabs block control and restart until only one remains.
+- Passed in Edge with a disposable profile and a local page. The page
+  reported visible. During the restart another tab stayed open and its
+  silent audio clock advanced. The replacement page had a new tab ID
+  and read back the saved storage marker. No account or track was used.
+  Ran `cargo test --locked --workspace --all-targets --quiet --
+  youtube_music_restart_leaves_the_other_tab_playing --ignored --nocapture`
+  and repeated the exact test twice with the player test binary.
+- Passed `cargo test --locked --workspace --all-targets --no-fail-fast --
+  youtube_music win::web::tests a_closed_page each_player_has_its_own_port
+  admission_switch` with 12 player, two engine and one catalog test.
+  A brief timeout leaves the player alone. After five seconds without
+  an answer, the next failed poll clears playback and ad status. A
+  fresh reading restores the player. Position comparisons now use
+  the same measurement time as the published position.
+- On the 3.1.52 native debug build, `scripts/probes/keyboard.py OUT --host`
+  created and ended a Pod with a simulated player and checked the
+  playing fixture. Both runs logged a tray icon removal warning on
+  exit on the isolated desktop. `net-surface.ps1 -Root orca-native
+  -Seconds 48` saw Orca in 829 of 1027 readings, no TCP listener,
+  13 outgoing rows, 16 UDP bindings and 18 brief sockets.
+
 ## TIDAL retest (2026-12-20)
 
 Passed simulation at 1be7147 on Windows 11 build 26200 with Cargo

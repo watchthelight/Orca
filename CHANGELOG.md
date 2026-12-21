@@ -4,6 +4,12 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.52 - 2026-12-20
+
+- Pod hosts can turn off "Ask before letting anyone in" to let guests join automatically with a valid link or code. In a listed Pod, anyone who can see the listing can then join without asking. Refreshing the listing keeps your choice. New hosts start with approval on.
+- TIDAL now follows disc and track order when loading albums. Orca skips to a song only when it knows its place in the album. It also waits for the mixer during startup and applies the same volume again after a player restart.
+- Restarting YouTube Music, Apple Music or SoundCloud closes only the player tab. If you have several tabs open for the same service, close the extras and try again. Orca stops showing stale playback and ad status when the page stops responding.
+
 ## 3.1.51 - 2026-12-20
 
 - Spotify libraries keep the first copy of each liked song, playlist and saved album when pages overlap. Repeated songs in a playlist stay in order. Search skips local and unavailable tracks.
