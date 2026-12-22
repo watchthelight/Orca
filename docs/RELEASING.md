@@ -49,8 +49,9 @@ the program folder.
 It is `Orca.exe` in a release, and it runs from wherever it is put. It uses the same data
 folder as an installed Orca, and only one of the two runs at a time: a second start hands its
 arguments to the copy that runs and ends. When it starts it registers the `orca` link scheme for the
-account (`crates/app/src/scheme.rs`), so that links open the copy started last. The installer
-leaves a scheme that leads to another copy alone.
+account (`crates/app/src/scheme.rs`), so that links open the copy started last. When this account
+has Orca installed, a portable copy leaves the scheme alone and links open the installed one. The
+installer leaves a scheme that leads to another copy alone.
 
 An installed program is the same file as the portable one, byte for byte.
 
