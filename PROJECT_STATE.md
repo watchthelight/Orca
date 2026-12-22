@@ -1,7 +1,29 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-22.
+
+## Release 3.1.53 prepared (2026-12-22)
+
+A patch release for the [TIDAL silent start](#tidal-silent-start-2026-12-22)
+at 36f195c. No audit increment. It also ships what main got after 3.1.52
+(#52, #55 and #97). PR #95 and PR #98 are not in it.
+
+- Read from `git diff v3.1.52` over apps/native and crates. The shipped
+  program gets the reworked update code (one change at a time, and the
+  new copy starts in its own folder) and one visible change: with Orca
+  installed for the account, a portable copy no longer takes over the
+  `orca` link scheme. The install, update and uninstall calls of #52 are
+  in the program, and nothing in the native interface calls them for
+  the installed copy. The new Friends and Settings pages are in the web
+  shell only. The changes under crates/interface are tests.
+- The upgrade step of the release workflow installs signed 3.1.52 first.
+- On the 3.1.53 native debug build, `scripts/probes/keyboard.py OUT --host`
+  passed. `net-surface.ps1 -Root orca-native -Seconds 48` saw Orca in 755
+  of 1061 readings, no TCP listener, 12 outgoing rows, 16 UDP bindings
+  and 14 brief sockets.
+- Not tested. An update started from inside a 3.1.53 program, which needs
+  a later release to find. The TIDAL fix with TIDAL itself.
 
 ## Published 3.1.52 (2026-12-21 00:40 UTC)
 

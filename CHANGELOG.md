@@ -4,6 +4,11 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.53 - 2026-12-22
+
+- A freshly started TIDAL could play its first song silently. When the Windows volume mixer still showed 0 for TIDAL, Orca kept that 0. It now keeps the volume set in TIDAL. If you set TIDAL to 0 yourself, it stays silent.
+- If Orca is installed, opening a downloaded copy of Orca no longer takes over `orca:` links. They keep opening the installed one.
+
 ## 3.1.52 - 2026-12-20
 
 - Pod hosts can turn off "Ask before letting anyone in" to let guests join automatically with a valid link or code. In a listed Pod, anyone who can see the listing can then join without asking. Refreshing the listing keeps your choice. New hosts start with approval on.
