@@ -87,6 +87,35 @@ live restart, exact playback, seek and volume check. No audit increment.
   31 catalog, nine player and three engine tests. The pre-commit
   run passed 1365 Rust tests with 39 ignored.
 
+## TIDAL silent start (2026-12-22)
+
+The first track after TIDAL was started could play almost silent for
+about ten seconds. Fixed in crates/players/src/win/player.rs. Keep
+3.1.77 open for a live run of the fix. No audit increment.
+
+- Seen live once on 2026-12-22 with Orca 3.1.52. TIDAL's own level was
+  0.09 and its mixer level 0.000 when the load ended. Orca took 0.000
+  as the level to keep and wrote it back three times: twice over 1.000
+  and once over the right 0.090.
+- Orca's logs since 2026-12-13 hold 76 TIDAL loads with a settled
+  level. One settled at 0.000 with an own level above 0, and all three
+  lines with "put back to 0.000" belong to it. In 25 others both levels
+  were 0, which is a listener at 0.
+- A mixer log with a look every 15 ms covered four starts of TIDAL. In
+  all four the session of TIDALPlayer.exe stood at 0.000 until the first
+  track, then went to 1.000. In three the load ended after that. In the
+  fourth it ended 31 ms before. Orca had written no level by then. Why
+  TIDAL's session begins at 0 is not known.
+- When the mixer reads 0 and TIDAL's own level is above 0, both watches
+  now keep the own level. They only ever lower the mixer. With both at
+  0, or an own level that cannot be read, 0 stays. A level chosen in
+  Orca is not replaced.
+- Passed simulation. `cargo test --locked -p orca-players --lib
+  win::player::tests` runs both watches against a player that writes its
+  mixer the way the log shows. With the old rule put back, the tests for
+  mixer 0 with own 0.09 and for the jump to 1.000 failed.
+- Not tested live with the fix.
+
 ## Pod admission switch (2026-12-20)
 
 At abe6dbd on Windows 11 build 26200. This is the unnumbered Pod
