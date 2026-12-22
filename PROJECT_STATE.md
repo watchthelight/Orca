@@ -3,10 +3,10 @@
 
 Last updated: 2026-12-22.
 
-## Release 3.1.53 prepared (2026-12-22)
+## Published 3.1.53 (2026-12-22 23:48 UTC)
 
-A patch release for the [TIDAL silent start](#tidal-silent-start-2026-12-22)
-at 36f195c. No audit increment. It also ships what main got after 3.1.52
+Tag v3.1.53 at 8153bb6. A patch release for the
+[TIDAL silent start](#tidal-silent-start-2026-12-22) at 36f195c. No audit increment. It also ships what main got after 3.1.52
 (#52, #55 and #97). PR #95 and PR #98 are not in it.
 
 - Read from `git diff v3.1.52` over apps/native and crates. The shipped
@@ -22,8 +22,31 @@ at 36f195c. No audit increment. It also ships what main got after 3.1.52
   passed. `net-surface.ps1 -Root orca-native -Seconds 48` saw Orca in 755
   of 1061 readings, no TCP listener, 12 outgoing rows, 16 UDP bindings
   and 14 brief sockets.
-- Not tested. An update started from inside a 3.1.53 program, which needs
-  a later release to find. The TIDAL fix with TIDAL itself.
+- The pre-commit run at 8de0ac7 passed 1379 Rust tests with 40 ignored
+  and 379 desktop tests with one expected failure. The tree of 8153bb6
+  is the same. CI on main passed before the tag.
+- Passed live. [Run 51197966036](https://github.com/watchthelight/Orca/actions/runs/51197966036)
+  built and signed the native app. Windows startup, installation,
+  uninstall and upgrade from signed 3.1.52 passed. The opening window
+  still extended past the right and bottom edges in the screenshot
+  of the 1024 by 768 desktop. No local test VM was available, and the
+  owner accepted the upgrade on GitHub's machine in its place.
+- The draft notes matched docs/releases/v3.1.53.md. All three SHA-256
+  sums matched the downloads. Authenticode showed a valid timestamped
+  signature from the same publisher as 3.1.52. File and product
+  versions were 3.1.53. The update example verified the signature and
+  embedded-scripts.mjs checked 20 scripts. `gh attestation verify`
+  matched the program, update list and notices to the release
+  workflow, tag and commit. The digests, notes and tag were the same
+  right before publication, and the public files equal the draft.
+- Passed live. The public update check from 3.1.52 offered 3.1.53.
+  `update fetch 3.1.52 target/update-from3152-a` verified 40141584
+  bytes and placed the file in a scratch folder. sha256sum matched it
+  to the draft. Asked as 3.1.53, it found nothing newer. No website or
+  service deployment.
+- Not tested. The TIDAL fix with TIDAL itself: the owner released it
+  without that run. An update started from inside a 3.1.53 program,
+  which needs a later release to find.
 
 ## Published 3.1.52 (2026-12-21 00:40 UTC)
 
@@ -136,7 +159,7 @@ about ten seconds. Fixed in crates/players/src/win/player.rs. Keep
   win::player::tests` runs both watches against a player that writes its
   mixer the way the log shows. With the old rule put back, the tests for
   mixer 0 with own 0.09 and for the jump to 1.000 failed.
-- Not tested live with the fix.
+- Not tested live with the fix. It shipped in 3.1.53.
 
 ## Pod admission switch (2026-12-20)
 
