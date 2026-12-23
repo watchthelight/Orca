@@ -14,11 +14,16 @@
 //! The page is asked what it shows a few times a second. A publication is made when the state
 //! or the track changes, or when the position is not where the last one, carried forward, says.
 //!
+//! A track is told apart from others by title, artists and length, and a page can change those
+//! while it plays one track: YouTube Music's artist is the channel's name until the page names
+//! the artists. The page's id says whether it is the same track, so a loaded track keeps what
+//! it landed with ([`LoadedTrack`]).
+//!
 //! YouTube Music without Premium plays advertisements before some tracks. The page reports one
 //! as it plays; Orca shows the player as loading meanwhile and does not touch the advertisement.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -113,12 +118,89 @@ pub(super) fn worth_publishing(last: &Observation, seen: &Seen, now: Instant) ->
     }
 }
 
+/// The track a load left in the page, as the load answered it. Every publication under the same
+/// id carries the same details: with others the Pod takes it for another track and goes on to
+/// the next one. An id the listener picks in the page is another track and shows as it is.
+///
+/// It stays until the next load. While that load runs, an older answer of the page can still
+/// come in, so another id does not take it away.
+#[derive(Clone, Debug, PartialEq)]
+struct LoadedTrack {
+    id: String,
+    track: ObservedTrack,
+}
+
+impl LoadedTrack {
+    /// Gives what the page shows the loaded track's details, if it is that track. A page that
+    /// names no track, as during an advertisement, still shows none.
+    fn settle(&self, seen: &mut Seen) {
+        if seen.id.as_deref() == Some(self.id.as_str())
+            && let Some(track) = seen.track.as_mut()
+        {
+            track.clone_from(&self.track);
+        }
+    }
+}
+
 struct Shared {
     tx: watch::Sender<Observation>,
+    loaded: Mutex<Option<LoadedTrack>>,
     /// The listener holds this player muted on this computer.
     muted: AtomicBool,
     /// The page plays an advertisement now.
     advert: AtomicBool,
+}
+
+impl Shared {
+    fn new() -> Self {
+        Self {
+            tx: watch::channel(Observation::new(PlayerState::Absent)).0,
+            loaded: Mutex::new(None),
+            muted: AtomicBool::new(false),
+            advert: AtomicBool::new(false),
+        }
+    }
+
+    /// Notes the track a load left in the page.
+    fn landed(&self, id: &str, track: &ObservedTrack) {
+        *self.loaded.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some(LoadedTrack { id: id.to_owned(), track: track.clone() });
+    }
+
+    /// Publishes what the page showed at `at`, if it is news.
+    fn show(&self, mut seen: Seen, at: Instant) {
+        // Held until it is published, so that a load that lands now is not followed by the
+        // details from before it.
+        let loaded = self.loaded.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(loaded) = loaded.as_ref() {
+            loaded.settle(&mut seen);
+        }
+        self.tx.send_if_modified(|last| {
+            // Compare and publish the position at the same instant.
+            if !worth_publishing(last, &seen, at) {
+                return false;
+            }
+            *last = Observation {
+                state: seen.state,
+                position: seen.position_ms.map(|ms| Position { ms, at }),
+                track: seen.track,
+                changed: last.changed + 1,
+            };
+            true
+        });
+    }
+
+    /// Publishes that the player is absent, once.
+    fn gone(&self) {
+        self.tx.send_if_modified(|last| {
+            if last.state == PlayerState::Absent {
+                return false;
+            }
+            *last =
+                Observation { changed: last.changed + 1, ..Observation::new(PlayerState::Absent) };
+            true
+        });
+    }
 }
 
 /// The page of a web player in the window Orca opened.
@@ -149,9 +231,8 @@ impl WebPlayer {
     /// (`attach::web_page`). The window does not have to be open: the player is absent until it
     /// is, and comes in when the page answers.
     pub fn start(provider: ProviderKind) -> Self {
-        let (tx, rx) = watch::channel(Observation::new(PlayerState::Absent));
-        let shared =
-            Arc::new(Shared { tx, muted: AtomicBool::new(false), advert: AtomicBool::new(false) });
+        let shared = Arc::new(Shared::new());
+        let rx = shared.tx.subscribe();
         let looking = tokio::spawn(look(provider, Arc::clone(&shared)));
         Self { provider, shared, rx, looking }
     }
@@ -202,7 +283,6 @@ fn page_gone(error: &AttachError, unanswered: Duration) -> bool {
 /// Asks the page what it shows, a few times a second, and publishes what changed. Keeps a mute
 /// the listener holds: the page takes its mute off when the listener presses its own button.
 async fn look(provider: ProviderKind, shared: Arc<Shared>) {
-    let mut changed = 0u64;
     let mut answered = Instant::now();
     loop {
         let asked = Instant::now();
@@ -210,8 +290,7 @@ async fn look(provider: ProviderKind, shared: Arc<Shared>) {
         // The page's position is from the middle of the question, more or less.
         let now = Instant::now();
         let at = asked + (now - asked) / 2;
-        let last = shared.tx.borrow().clone();
-        let next = match answer {
+        match answer {
             Ok(answer) => {
                 answered = now;
                 let seen = read(provider, &answer);
@@ -223,25 +302,14 @@ async fn look(provider: ProviderKind, shared: Arc<Shared>) {
                 } else if left_muted(provider, holds, seen.muted) {
                     let _ = attach::control(provider, Control::Mute(false)).await;
                 }
-                // Compare and publish the position at the same instant.
-                worth_publishing(&last, &seen, at).then(|| Observation {
-                    state: seen.state,
-                    position: seen.position_ms.map(|ms| Position { ms, at }),
-                    track: seen.track,
-                    changed: 0,
-                })
+                shared.show(seen, at);
             }
             Err(error) if page_gone(&error, now - answered) => {
                 shared.advert.store(false, Ordering::Relaxed);
-                (last.state != PlayerState::Absent).then(|| Observation::new(PlayerState::Absent))
+                shared.gone();
             }
             // A slow or refused answer says nothing new.
-            Err(_) => None,
-        };
-        if let Some(mut next) = next {
-            changed += 1;
-            next.changed = changed;
-            shared.tx.send_replace(next);
+            Err(_) => {}
         }
         sleep(LOOK_EVERY.saturating_sub(asked.elapsed())).await;
     }
@@ -306,6 +374,7 @@ impl Player for WebPlayer {
             let _ = attach::control(self.provider, Control::Pause).await;
             return Err(LoadError::Mismatch(why));
         }
+        self.shared.landed(&request.id, &track);
         // The script paused it; a page that started it again anyway is paused once more.
         if seen.state == PlayerState::Playing {
             let _ = attach::control(self.provider, Control::Pause).await;
@@ -494,5 +563,94 @@ mod tests {
         assert!(!worth_publishing(&published, &read(PROVIDER, &answer("playing", 11_050)), later));
         assert!(worth_publishing(&published, &read(PROVIDER, &answer("playing", 30_000)), later));
         assert!(worth_publishing(&published, &read(PROVIDER, &answer("paused", 11_000)), later));
+    }
+
+    /// A page with a track loaded from it, and what the load answered.
+    fn landed(provider: ProviderKind, answer: &Value) -> (Shared, ObservedTrack) {
+        let shared = Shared::new();
+        let seen = read(provider, answer);
+        let (id, track) = (seen.id.clone().expect("an id"), seen.track.clone().expect("a track"));
+        shared.landed(&id, &track);
+        shared.show(seen, Instant::now());
+        (shared, track)
+    }
+
+    #[test]
+    fn details_that_change_under_the_same_id_stay_the_loaded_track() {
+        for (provider, id) in [
+            (ProviderKind::YoutubeMusic, "5w3rRFWzjcM"),
+            (ProviderKind::AppleMusic, "1440857781"),
+            (ProviderKind::SoundCloud, "293605712"),
+        ] {
+            // The page names the channel first and the artists once its media session is filled.
+            let mut page = answer("paused", 0);
+            page["id"] = json!(id);
+            page["artists"] = json!(["C418 - Topic"]);
+            page["album"] = Value::Null;
+            let (shared, track) = landed(provider, &page);
+            for (key, value) in [
+                ("artists", json!(["C418"])),
+                ("album", json!("Minecraft - Volume Alpha")),
+                ("durationMs", json!(215_021)),
+                ("title", json!("Sweden (Remastered)")),
+            ] {
+                page["state"] = json!("playing");
+                page["positionMs"] = json!(page["positionMs"].as_u64().expect("a place") + 9_000);
+                page[key] = value;
+                shared.show(read(provider, &page), Instant::now());
+                let shown = shared.tx.borrow().clone();
+                assert_eq!(shown.track.as_ref(), Some(&track), "{provider:?}: {key} changed");
+                // The rest of the answer is passed on.
+                assert_eq!(shown.state, PlayerState::Playing);
+                assert_eq!(
+                    shown.position.map(|position| u64::from(position.ms)),
+                    page["positionMs"].as_u64()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_id_is_another_track() {
+        let (shared, track) = landed(PROVIDER, &answer("playing", 5_000));
+        let mut picked = answer("playing", 0);
+        picked["id"] = json!("aBcDeFgHiJk");
+        picked["title"] = json!("Wet Hands");
+        shared.show(read(PROVIDER, &picked), Instant::now());
+        let shown = shared.tx.borrow().track.clone().expect("a track");
+        assert_eq!(shown.title, "Wet Hands");
+        assert_ne!(shown, track);
+        // Back on the loaded one, with the details the page has for it by now.
+        let mut back = answer("playing", 6_000);
+        back["artists"] = json!(["Daniel Rosenfeld"]);
+        shared.show(read(PROVIDER, &back), Instant::now());
+        assert_eq!(shared.tx.borrow().track.as_ref(), Some(&track));
+    }
+
+    #[test]
+    fn the_next_load_replaces_the_details_that_are_kept() {
+        let (shared, _) = landed(PROVIDER, &answer("playing", 5_000));
+        let mut next = answer("paused", 0);
+        next["id"] = json!("aBcDeFgHiJk");
+        next["title"] = json!("Wet Hands");
+        let track = read(PROVIDER, &next).track.expect("a track");
+        shared.landed("aBcDeFgHiJk", &track);
+        // An answer from before the load does not take the new track's details away.
+        shared.show(read(PROVIDER, &answer("playing", 5_200)), Instant::now());
+        assert_eq!(shared.tx.borrow().track.as_ref().expect("a track").title, "Sweden");
+        next["durationMs"] = json!(90_017);
+        shared.show(read(PROVIDER, &next), Instant::now());
+        assert_eq!(shared.tx.borrow().track.as_ref(), Some(&track));
+    }
+
+    #[test]
+    fn an_advertisement_over_the_loaded_track_still_shows_no_track() {
+        let (shared, _) = landed(PROVIDER, &answer("playing", 5_000));
+        shared.show(read(PROVIDER, &answer("advert", 0)), Instant::now());
+        assert!(shared.tx.borrow().track.is_none());
+        shared.gone();
+        let gone = shared.tx.borrow().changed;
+        shared.gone();
+        assert_eq!(shared.tx.borrow().changed, gone, "said once");
     }
 }
