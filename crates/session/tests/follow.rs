@@ -10,7 +10,7 @@ use orca_protocol::{
     Action, ItemId, LoadFailure, PlayState, PlayerState, Ready, ReadyOutcome, Timeline,
 };
 use orca_session::{Command, Playable};
-use support::{Disc, Manners, On, Rig};
+use support::{Disc, Manners, On, Report, Rig};
 
 const A: ItemId = ItemId::from_u128(0xA);
 const B: ItemId = ItemId::from_u128(0xB);
@@ -339,6 +339,48 @@ fn a_player_that_falls_behind_is_moved_once() {
     assert!(rig.intents().is_empty());
     rig.run(60_000);
     assert_eq!(seeks(&rig), 1);
+}
+
+#[test]
+fn one_report_that_is_off_moves_nobody() {
+    let (mut rig, timeline) = started(Manners::LIKE_SPOTIFY);
+    rig.run(10_000);
+    rig.forget();
+    // Spotify, 2026-12-25: one report 125 ms ahead of the ones around it.
+    let mut view = rig.deck.view();
+    let place = u32::try_from(rig.deck.position_ms(rig.now)).expect("a place");
+    view.position = Some((place + 125, rig.now));
+    rig.take(vec![(rig.now, Report::Saw(view))]);
+    rig.run(30_000);
+    assert!(rig.commands().is_empty(), "{:?}", rig.commands());
+    assert!(rig.intents().is_empty());
+    assert!(rig.error_ms(&timeline).abs() <= 120);
+}
+
+/// The Pod goes to a new host while the music runs: the clock is unknown for a moment, and then
+/// it is another computer's.
+#[test]
+fn a_new_host_costs_one_correction_and_only_when_it_is_off() {
+    for (manners, off_ms) in BOTH.into_iter().flat_map(|one| [(one, 60), (one, 220)]) {
+        let (mut rig, _) = started(manners);
+        rig.run(10_000);
+        rig.forget();
+        let out = rig.follower.set_clock(rig.now, None);
+        assert!(out.is_empty(), "{out:?}");
+        rig.run(2_000);
+        rig.offset = 77_000_000;
+        let out = rig.follower.set_clock(rig.now, Some((rig.offset, true)));
+        assert!(out.is_empty(), "{out:?}");
+        let place = u32::try_from(rig.deck.position_ms(rig.now)).expect("a place");
+        let handed_on = playing(1, A, place + off_ms, rig.host());
+        rig.set(handed_on, LENGTH, Playable::Yes);
+        rig.run(60_000);
+        assert!(rig.error_ms(&handed_on).abs() <= 120, "{off_ms}: {}", rig.error_ms(&handed_on));
+        let wanted = usize::from(off_ms > 120);
+        assert_eq!(seeks(&rig), wanted, "{off_ms}: {:?}", rig.commands());
+        assert_eq!(seeks(&rig), rig.commands().len(), "{:?}", rig.commands());
+        assert!(rig.intents().is_empty());
+    }
 }
 
 #[test]

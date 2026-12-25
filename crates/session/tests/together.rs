@@ -12,10 +12,10 @@ use orca_protocol::{
     Action, EndReason, Event, GuestMessage, HostMessage, ItemId, LoadFailure, Outcome,
     ParticipantId, PlayState, PlayerState, Readiness, RepeatMode, TimelineCause, TransitionReason,
 };
-use orca_session::{Command, Finish, GuestOutput, HostOutput, Stage};
+use orca_session::{Command, Finish, GuestOutput, HostOutput, Observed, Stage, TrackMark};
 use support::{
     Disc, Manners, On,
-    world::{Link, World},
+    world::{Link, World, print},
 };
 
 const A: ItemId = ItemId::from_u128(0xA1);
@@ -155,6 +155,9 @@ fn a_pause_and_a_play_in_one_player_reach_the_other_and_nobody_answers_back() {
         world.run(4_000);
         assert_eq!(world.timeline().state, PlayState::Playing, "{pair}");
         assert_eq!(world.guest_deck.state(), PlayerState::Playing, "{pair}");
+        // A start that is off by less than 300 ms is corrected once a second report bears it
+        // out, or the first has stood for five seconds.
+        world.run(4_000);
         let apart = world.watch(30_000, 250);
         assert!(worst(&apart) <= 150, "{pair}: {} ms apart", worst(&apart));
         // One pause and one play went through the Pod. Nothing came back from either player.
@@ -198,6 +201,26 @@ fn another_track_in_the_guests_player_skips_for_both() {
     let apart = world.watch(20_000, 250);
     assert!(worst(&apart) <= 150, "{} ms apart", worst(&apart));
     assert_eq!(guest_intents(&world).len(), 1);
+}
+
+/// YouTube Music in the middle of a song (2026-12-24), Spotify by a millisecond, and TIDAL when
+/// its media session was replaced: the length moves and the song does not.
+#[test]
+fn a_length_that_moves_under_the_same_name_does_not_skip() {
+    let mut world = playing(S, T);
+    let mark = print(On::Item(A));
+    for (length_ms, skips) in [(200_001, 0), (198_600, 0), (0, 0), (230_000, 1)] {
+        let seen = Observed {
+            state: PlayerState::Playing,
+            track: Some(TrackMark { length_ms, ..mark }),
+            position: world.guest_deck.view().position,
+        };
+        let effects = world.guest.saw(world.guest_now(), seen);
+        world.guest_effects(effects);
+        world.run(1_500);
+        let asked = guest_intents(&world);
+        assert_eq!(asked.len(), skips, "a length of {length_ms}: {asked:?}");
+    }
 }
 
 #[test]

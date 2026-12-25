@@ -106,6 +106,26 @@ impl Manners {
     };
 }
 
+/// What a busy computer does to the player. The draws come from `dice`, so a run can be
+/// repeated. The sizes are set by hand and are not measurements.
+#[derive(Clone, Copy, Debug)]
+pub struct Load {
+    /// Where the draws start. Not zero.
+    pub dice: u64,
+    /// Play takes up to this much longer, in microseconds.
+    pub play_spread_us: u64,
+    /// A seek in a playing player takes up to this much longer, in microseconds.
+    pub seek_spread_us: u64,
+    /// This many seeks of a hundred in a playing player are answered late, after the player
+    /// has published where it is.
+    pub late_percent: u64,
+    /// This many seeks of a hundred in a playing player are accepted and never happen.
+    pub lost_percent: u64,
+    /// This many of a hundred of the player's own reports are off by 80 to 280 ms, for that
+    /// one report.
+    pub odd_percent: u64,
+}
+
 /// What the player shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct View {
@@ -133,11 +153,26 @@ pub enum Report {
 
 #[derive(Clone, Copy, Debug)]
 enum What {
-    Loaded { id: u64, item: ItemId, start_ms: u32, asked_at: u64 },
+    Loaded {
+        id: u64,
+        item: ItemId,
+        start_ms: u32,
+        asked_at: u64,
+    },
     Run,
     Halt,
-    Sought { id: u64, position_ms: u32 },
-    Answer { id: u64, done: Done },
+    Sought {
+        id: u64,
+        position_ms: u32,
+    },
+    /// The player moves and publishes it. The answer comes later.
+    Jump {
+        position_ms: u32,
+    },
+    Answer {
+        id: u64,
+        done: Done,
+    },
 }
 
 /// The length of anything the player picks by itself, in milliseconds.
@@ -161,6 +196,10 @@ pub struct Deck {
     others: u32,
     /// Every command it was given, with the time.
     pub given: Vec<(u64, Command)>,
+    /// What a busy computer does to it. `None`: nothing.
+    pub load: Option<Load>,
+    /// How often its sound jumped because of a command.
+    pub jumps: u32,
 }
 
 impl Deck {
@@ -180,7 +219,23 @@ impl Deck {
             order: 0,
             others: 0,
             given: Vec::new(),
+            load: None,
+            jumps: 0,
         }
+    }
+
+    /// A number from zero to `most`.
+    fn roll(&mut self, most: u64) -> u64 {
+        let Some(load) = self.load.as_mut() else { return 0 };
+        load.dice ^= load.dice << 13;
+        load.dice ^= load.dice >> 7;
+        load.dice ^= load.dice << 17;
+        load.dice % (most + 1)
+    }
+
+    fn chance(&mut self, percent: impl Fn(&Load) -> u64) -> bool {
+        let Some(percent) = self.load.as_ref().map(percent) else { return false };
+        self.roll(99) < percent
     }
 
     /// Say how an item behaves here. Items that are not named are whole tracks of 200 seconds.
@@ -280,7 +335,8 @@ impl Deck {
             }
             Command::Play => {
                 self.later(accept, What::Answer { id, done: Done::Ok });
-                self.later(now + self.manners.play_us, What::Run);
+                let longer = self.roll(self.load.map_or(0, |load| load.play_spread_us));
+                self.later(now + self.manners.play_us + longer, What::Run);
             }
             Command::Pause => {
                 self.later(accept, What::Answer { id, done: Done::Ok });
@@ -292,7 +348,21 @@ impl Deck {
                 } else {
                     self.manners.seek_paused_us
                 };
-                self.later(now + takes, What::Sought { id, position_ms });
+                let Some(load) = self.load.filter(|_| self.state == PlayerState::Playing) else {
+                    self.later(now + takes, What::Sought { id, position_ms });
+                    return;
+                };
+                let lands = now + takes + self.roll(load.seek_spread_us);
+                let lost = self.chance(|load| load.lost_percent);
+                let late = self.chance(|load| load.late_percent);
+                if lost {
+                    self.later(lands + 500_000, What::Answer { id, done: Done::Unsure });
+                } else if late {
+                    self.later(lands, What::Jump { position_ms });
+                    self.later(lands + 150_000, What::Answer { id, done: Done::Ok });
+                } else {
+                    self.later(lands, What::Sought { id, position_ms });
+                }
             }
         }
     }
@@ -325,10 +395,23 @@ impl Deck {
                 }
                 reports.push((at, self.publish(at)));
             } else {
-                reports.push((at, self.publish(at)));
+                let report = self.publish(at);
+                let odd = self.chance(|load| load.odd_percent);
+                reports.push((at, if odd { self.misreport(report) } else { report }));
             }
         }
         reports
+    }
+
+    /// One report that says the player is somewhere it is not. The next one is right again.
+    fn misreport(&mut self, report: Report) -> Report {
+        let off = u32::try_from(80 + self.roll(200)).unwrap_or(0);
+        let ahead = self.roll(1) == 0;
+        if let Some((ms, _)) = self.published.as_mut() {
+            *ms = if ahead { *ms + off } else { ms.saturating_sub(off) };
+            return Report::Saw(self.view());
+        }
+        report
     }
 
     fn put_other(&mut self, now: u64) {
@@ -338,6 +421,13 @@ impl Deck {
         self.position_us = 0;
         self.position_at = now;
         self.state = PlayerState::Playing;
+    }
+
+    fn jump(&mut self, at: u64, position_ms: u32, reports: &mut Vec<(u64, Report)>) {
+        self.settle(at);
+        self.position_us = i64::from(position_ms.min(self.length_ms)) * 1000;
+        self.jumps += u32::from(self.state == PlayerState::Playing);
+        reports.push((at, self.publish(at)));
     }
 
     fn happen(&mut self, at: u64, what: What, reports: &mut Vec<(u64, Report)>) {
@@ -358,11 +448,10 @@ impl Deck {
                 }
             }
             What::Sought { id, position_ms } => {
-                self.settle(at);
-                self.position_us = i64::from(position_ms.min(self.length_ms)) * 1000;
-                reports.push((at, self.publish(at)));
+                self.jump(at, position_ms, reports);
                 reports.push((at, Report::Done { id, done: Done::Ok }));
             }
+            What::Jump { position_ms } => self.jump(at, position_ms, reports),
             What::Loaded { id, item, start_ms, asked_at } => {
                 let disc = self.discs.get(&item).copied().unwrap_or(Disc::of(200_000));
                 if let Some(reason) = disc.fail {
@@ -442,7 +531,7 @@ impl Deck {
                     self.later(accept, What::Answer { id, done: Done::Failed });
                 }
                 What::Answer { .. } => self.later(at, what),
-                What::Run | What::Halt => {}
+                What::Run | What::Halt | What::Jump { .. } => {}
             }
         }
         self.state = PlayerState::Absent;

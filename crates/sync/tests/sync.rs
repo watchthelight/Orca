@@ -253,29 +253,30 @@ fn drift_between_the_clocks_is_measured_and_staleness_is_flagged() {
     assert!(clock.estimate(now + 11_000_000).is_some_and(|later| later.stale));
 }
 
-fn read(error_ms: i64) -> Reading {
-    Reading { error_ms, trusted: true }
+/// A reading that rests on a report made just now.
+fn read(now: u64, error_ms: i64) -> Reading {
+    Reading { error_ms, trusted: true, reported_us: now, place_ms: error_ms }
 }
 
 #[test]
 fn a_controller_settles_then_locks_and_ignores_one_wild_reading() {
     let mut controller = Controller::new(Tuning::BALANCED);
-    assert_eq!(controller.observe(0, read(900)), Advice::Keep);
+    assert_eq!(controller.observe(0, read(0, 900)), Advice::Keep);
     assert_eq!(controller.lock(), LockState::Idle);
 
     controller.restart(0);
-    assert_eq!(controller.observe(500_000, read(900)), Advice::Keep);
+    assert_eq!(controller.observe(500_000, read(500_000, 900)), Advice::Keep);
     assert_eq!(controller.lock(), LockState::Stabilizing);
     let mut now = 1_500_000;
     for error in [12, -8, 15] {
-        assert_eq!(controller.observe(now, read(error)), Advice::Keep);
+        assert_eq!(controller.observe(now, read(now, error)), Advice::Keep);
         now += 500_000;
     }
     assert_eq!((controller.lock(), controller.error_ms()), (LockState::Locked, Some(12)));
 
-    assert_eq!(controller.observe(now, read(260)), Advice::Keep, "one reading is not a drift");
+    assert_eq!(controller.observe(now, read(now, 260)), Advice::Keep, "one reading is not a drift");
     assert_eq!(controller.lock(), LockState::Locked);
-    assert_eq!(controller.observe(now + 500_000, read(9)), Advice::Keep);
+    assert_eq!(controller.observe(now + 500_000, read(now + 500_000, 9)), Advice::Keep);
     assert_eq!(controller.corrections(), 0);
 }
 
@@ -286,7 +287,7 @@ fn a_lasting_error_is_corrected_once_and_then_left_to_cool_down() {
     let mut now = 2_000_000;
     let mut advice = Advice::Keep;
     for _ in 0..3 {
-        advice = controller.observe(now, read(-180));
+        advice = controller.observe(now, read(now, -180));
         now += 500_000;
     }
     assert_eq!(advice, Advice::Seek { lead_ms: 30 });
@@ -298,7 +299,7 @@ fn a_lasting_error_is_corrected_once_and_then_left_to_cool_down() {
     let mut second = None;
     while second.is_none() && now < corrected_at + 20_000_000 {
         now += 500_000;
-        if let Advice::Seek { .. } = controller.observe(now, read(-170)) {
+        if let Advice::Seek { .. } = controller.observe(now, read(now, -170)) {
             second = Some(now - corrected_at);
         }
     }
@@ -310,7 +311,7 @@ fn a_lasting_error_is_corrected_once_and_then_left_to_cool_down() {
 fn thrice(controller: &mut Controller, now: &mut u64, error_ms: i64) -> Advice {
     let mut advice = Advice::Keep;
     for _ in 0..3 {
-        advice = controller.observe(*now, read(error_ms));
+        advice = controller.observe(*now, read(*now, error_ms));
         *now += 500_000;
     }
     advice
@@ -354,14 +355,14 @@ fn a_correction_stays_wanted_until_the_error_is_back_inside_the_deadband() {
     controller.restart(0);
     let mut now = 2_000_000;
     for _ in 0..3 {
-        controller.observe(now, read(150));
+        controller.observe(now, read(now, 150));
         now += 500_000;
     }
     controller.corrected(now);
     now += 1_500_000;
     // 90 ms is under the threshold of 120 but over the deadband of 40.
     for _ in 0..3 {
-        controller.observe(now, read(90));
+        controller.observe(now, read(now, 90));
         now += 500_000;
     }
     assert_eq!(controller.lock(), LockState::Locked, "under the threshold nothing new is wanted");
@@ -372,17 +373,20 @@ fn a_correction_stays_wanted_until_the_error_is_back_inside_the_deadband() {
     let mut now = 2_000_000;
     let mut advice = Advice::Keep;
     for _ in 0..3 {
-        advice = owing.observe(now, read(150));
+        advice = owing.observe(now, read(now, 150));
         now += 500_000;
     }
     assert!(matches!(advice, Advice::Seek { .. }));
     owing.failed(now);
     for _ in 0..3 {
-        assert_eq!(owing.observe(now, read(90)), Advice::Keep);
+        assert_eq!(owing.observe(now, read(now, 90)), Advice::Keep);
         now += 500_000;
     }
     assert_eq!(owing.lock(), LockState::Cooldown);
-    assert!(matches!(owing.observe(now + 8_000_000, read(90)), Advice::Seek { .. }));
+    assert!(matches!(
+        owing.observe(now + 8_000_000, read(now + 8_000_000, 90)),
+        Advice::Seek { .. }
+    ));
     assert_eq!(owing.corrections(), 0, "a seek that could not be sent is not a correction");
 }
 
@@ -392,13 +396,13 @@ fn readings_that_cannot_be_trusted_put_the_controller_on_hold() {
     controller.restart(0);
     let mut now = 2_000_000;
     for _ in 0..2 {
-        controller.observe(now, read(400));
+        controller.observe(now, read(now, 400));
         now += 500_000;
     }
-    assert_eq!(controller.observe(now, Reading { error_ms: 400, trusted: false }), Advice::Keep);
+    assert_eq!(controller.observe(now, Reading { trusted: false, ..read(now, 400) }), Advice::Keep);
     assert_eq!(controller.lock(), LockState::Holding);
     assert_eq!(
-        controller.observe(now + 500_000, read(400)),
+        controller.observe(now + 500_000, read(now + 500_000, 400)),
         Advice::Keep,
         "the count starts again"
     );
@@ -413,7 +417,7 @@ fn corrections_are_limited_per_minute() {
     controller.restart(0);
     let mut now = 2_000_000;
     while now < 50_000_000 {
-        if let Advice::Seek { .. } = controller.observe(now, read(500)) {
+        if let Advice::Seek { .. } = controller.observe(now, read(now, 500)) {
             controller.corrected(now);
         }
         now += 500_000;
@@ -421,6 +425,217 @@ fn corrections_are_limited_per_minute() {
     assert_eq!(controller.corrections(), 2);
     assert!(controller.limited());
     assert_eq!(controller.lock(), LockState::Cooldown);
+}
+
+/// Reads a controller twice a second until it wants a seek. `reports` lists when the player
+/// publishes and what error each report shows; the newest one before `now` counts.
+fn until_seek(
+    controller: &mut Controller,
+    from: u64,
+    to: u64,
+    reports: &[(u64, i64)],
+) -> Option<u64> {
+    let mut now = from;
+    while now <= to {
+        let (reported_us, error_ms) =
+            *reports.iter().rfind(|(at, _)| *at <= now).expect("a report before the first look");
+        let reading = Reading { error_ms, trusted: true, reported_us, place_ms: error_ms };
+        if let Advice::Seek { .. } = controller.observe(now, reading) {
+            return Some(now);
+        }
+        now += 500_000;
+    }
+    None
+}
+
+const S: u64 = 1_000_000;
+
+#[test]
+fn one_report_that_is_off_by_itself_moves_nobody() {
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    // Spotify's cadence on 2026-12-25, with the report that was 125 ms ahead and one more.
+    let reports = [(1, 5), (4 * S, -3), (8 * S, 125), (12 * S, 2), (16 * S, -240), (20 * S, 0)];
+    assert_eq!(until_seek(&mut controller, 2 * S, 24 * S, &reports), None);
+
+    // The same error in two reports in a row is a drift. So is a large one in one report.
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    let reports = [(1, 5), (4 * S, -150), (8 * S, -155), (12 * S, -150)];
+    let at = until_seek(&mut controller, 2 * S, 24 * S, &reports).expect("a correction");
+    assert!((8 * S..=9 * S).contains(&at), "{at}");
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    let reports = [(1, 5), (4 * S, -600)];
+    let at = until_seek(&mut controller, 2 * S, 8 * S, &reports).expect("a correction");
+    assert!((5 * S..=6 * S).contains(&at), "{at}");
+}
+
+#[test]
+fn a_player_that_publishes_only_changes_is_still_corrected() {
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    let at = until_seek(&mut controller, 2 * S, 20 * S, &[(1, -180)]).expect("a correction");
+    assert!((5 * S..=6 * S).contains(&at), "{at}");
+}
+
+#[test]
+fn a_seek_that_nothing_was_published_about_is_not_judged_by_the_report_before_it() {
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    let old = [(1, -400)];
+    let first = until_seek(&mut controller, 2 * S, 20 * S, &old).expect("a correction");
+    controller.moved(first);
+    controller.corrected(first + 100_000);
+    let lead = controller.lead_ms();
+    // The old report goes on saying 400 ms. The next try waits for the cooldown, and nothing
+    // was learned about how long this player takes.
+    let second = until_seek(&mut controller, first + S, first + 20 * S, &old).expect("another");
+    assert!(second >= first + 8 * S);
+    assert_eq!(controller.lead_ms(), lead);
+}
+
+#[test]
+fn one_slow_seek_is_not_taken_for_what_the_player_is_like() {
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.set_lead_guess(180);
+    controller.aligned(0);
+    let mut now = 2 * S;
+    // The computer was busy, and the first seek of all took 700 ms.
+    assert_eq!(thrice(&mut controller, &mut now, 180 - 700), Advice::Seek { lead_ms: 180 });
+    controller.corrected(now);
+    now += 1_500_000;
+    assert_eq!(thrice(&mut controller, &mut now, 3), Advice::Keep);
+    assert_eq!((controller.lock(), controller.lead_ms()), (LockState::Locked, 180));
+}
+
+#[test]
+fn a_seek_that_was_never_read_back_counts_and_teaches_nothing() {
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    let mut now = 2 * S;
+    assert!(matches!(thrice(&mut controller, &mut now, -200), Advice::Seek { .. }));
+    controller.moved(now);
+    controller.unsure(now);
+    assert_eq!(controller.corrections(), 1);
+    let lead = controller.lead_ms();
+    now += 1_500_000;
+    thrice(&mut controller, &mut now, -190);
+    assert_eq!((controller.lead_ms(), controller.lock()), (lead, LockState::Cooldown));
+}
+
+#[test]
+fn corrections_that_do_not_help_stop() {
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    let mut at = Vec::new();
+    let mut now = 2 * S;
+    while now < 180 * S {
+        if let Advice::Seek { .. } = controller.observe(now, read(now, -500)) {
+            controller.moved(now);
+            controller.corrected(now);
+            at.push(now / S);
+        }
+        now += 500_000;
+    }
+    // Two tries, one more with what they taught, then a minute of rest before each further one.
+    // It was four a minute.
+    assert!((4..=5).contains(&at.len()), "{at:?}");
+    assert!(at[2..].windows(2).all(|two| two[1] - two[0] >= 60), "{at:?}");
+    // The next track starts fresh.
+    controller.restart(now);
+    now += 2 * S;
+    assert!(matches!(thrice(&mut controller, &mut now, -500), Advice::Seek { .. }));
+}
+
+#[test]
+fn a_slow_player_is_understood_before_it_is_left_alone() {
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    // Every seek takes 500 ms and the first two are aimed 30 ms ahead.
+    let (mut now, mut error, mut seeks) = (2 * S, -500, 0);
+    while now < 25 * S {
+        if let Advice::Seek { lead_ms } = controller.observe(now, read(now, error)) {
+            controller.moved(now);
+            controller.corrected(now);
+            error = i64::from(lead_ms) - 500;
+            seeks += 1;
+        }
+        now += 500_000;
+    }
+    assert_eq!((error, seeks, controller.lead_ms()), (0, 3, 500));
+}
+
+#[test]
+fn a_new_stall_ends_the_rest() {
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    // Seeks that land somewhere else each time teach nothing and do not help.
+    let (mut now, mut error, mut at) = (2 * S, -500, Vec::new());
+    while now < 60 * S {
+        if let Advice::Seek { .. } = controller.observe(now, read(now, error)) {
+            controller.moved(now);
+            controller.corrected(now);
+            error = if at.len() % 2 == 0 { -420 } else { -600 };
+            at.push(now);
+        }
+        now += 500_000;
+        if now == 40 * S {
+            assert_eq!(at.len(), 2, "{at:?}");
+            error = -2_500;
+        }
+    }
+    assert!(at.get(2).is_some_and(|at| *at <= 43 * S), "{at:?}");
+}
+
+#[test]
+fn seeks_that_are_never_seen_to_land_stop_too() {
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    let (mut now, mut at) = (2 * S, Vec::new());
+    while now < 60 * S {
+        let reading = Reading { reported_us: 1, ..read(now, -400) };
+        if let Advice::Seek { .. } = controller.observe(now, reading) {
+            controller.moved(now);
+            controller.unsure(now);
+            at.push(now / S);
+        }
+        now += 500_000;
+    }
+    assert_eq!(at.len(), 2, "{at:?}");
+}
+
+#[test]
+fn a_late_report_is_not_judged_with_the_readings_before_it() {
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    let mut now = 2 * S;
+    assert!(matches!(thrice(&mut controller, &mut now, -200), Advice::Seek { .. }));
+    let moved = now;
+    controller.moved(moved);
+    controller.corrected(moved);
+    let lead = controller.lead_ms();
+    // Two readings on the old report, and then the player says that the seek landed.
+    for (at, reported_us, error_ms) in [(1_600, 1, -200), (2_100, 1, -200), (2_600, 2_500, 0)] {
+        let at = moved + at * 1000;
+        let reported_us = if reported_us == 1 { 1 } else { moved + reported_us * 1000 };
+        let reading = Reading { reported_us, ..read(at, error_ms) };
+        assert_eq!(controller.observe(at, reading), Advice::Keep);
+    }
+    now = moved + 3 * S;
+    thrice(&mut controller, &mut now, 0);
+    assert_eq!((controller.lead_ms(), controller.lock()), (lead, LockState::Locked));
+}
+
+#[test]
+fn a_player_that_publishes_every_wobble_is_corrected_all_the_same() {
+    // The web players publish when the position is 60 ms from the last report.
+    let mut controller = Controller::new(Tuning::BALANCED);
+    controller.restart(0);
+    let reports: Vec<(u64, i64)> =
+        (0..10u64).map(|n| (1 + n * 3 * S, if n % 2 == 0 { -160 } else { -230 })).collect();
+    let at = until_seek(&mut controller, 2 * S, 25 * S, &reports).expect("a correction");
+    assert!(at <= 6 * S, "{at}");
 }
 
 /// A player whose clock runs fast or slow, whose seeks take a while, and whose reports wobble.
@@ -451,7 +666,7 @@ fn follow(
         let expected = now_ms as f64;
         let wobble = dice.below(2 * noise_ms + 1) as i64 - noise_ms as i64;
         let error = (player.position_ms - expected).round() as i64 + wobble;
-        match controller.observe(now_ms * 1000, read(error)) {
+        match controller.observe(now_ms * 1000, read(now_ms * 1000, error)) {
             Advice::Seek { lead_ms } => {
                 // The seek lands where it was aimed, and the player then needs its time to act.
                 player.position_ms = expected + f64::from(lead_ms) - player.seek_ms;

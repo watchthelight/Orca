@@ -4338,6 +4338,7 @@ dependencies = [
 name = "orca-session"
 version = "3.1.53"
 dependencies = [
+ "log",
  "orca-protocol",
  "orca-queue",
  "orca-sync",
