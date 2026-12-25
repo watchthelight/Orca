@@ -162,6 +162,7 @@ impl Resolved {
         }
         if let Some(seats) = self.wish("ad") {
             view.adverts = seats.split(',').filter_map(|seat| seat.parse().ok()).collect();
+            view.can_start_without = view.is_host() && !view.adverts.is_empty();
         }
         if self.wish("faces").is_some() {
             view.faces = lab_faces();

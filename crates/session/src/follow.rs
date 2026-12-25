@@ -794,6 +794,11 @@ impl Follower {
     // What the inspector reads
     // -----------------------------------------------------------------------------------------
 
+    /// Whether a load of `item` is still for what the Pod plays, on a player that follows it.
+    pub fn wants(&self, item: ItemId) -> bool {
+        self.following && self.target.is_some_and(|target| target.timeline.item == Some(item))
+    }
+
     /// Whether the follower steers the player.
     pub const fn following(&self) -> bool {
         self.following

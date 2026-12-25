@@ -1215,6 +1215,39 @@ async fn a_question_about_tracks_is_answered_from_every_catalog() {
     drop(guest);
 }
 
+/// What a guest's player did while the link was down, or before another host took over, is told
+/// again: nobody waits for an advertisement that is over, and one that still plays is known.
+#[tokio::test(start_paused = true)]
+async fn an_advertisement_is_told_again_after_a_lost_link_and_to_a_new_host() {
+    let net = net();
+    let (a, b) = (SimPlayer::default(), SimPlayer::default());
+    let (host, guest) = open_pod(&net, &a, &b, Resolver::new(catalog())).await;
+    let (mut hosts, mut guests) = (host.view(), guest.view());
+    let heard = |view: &PodView| !view.state.adverts.is_empty();
+    b.set_advert(true);
+    see(&mut hosts, "the advertisement at the host", heard).await;
+
+    for on in [false, true] {
+        net.set_reachable(false);
+        net.last_link().expect("link").lose();
+        see(&mut guests, "away", |v| v.state.stage == Stage::Away).await;
+        b.set_advert(on);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        net.set_reachable(true);
+        see(&mut guests, "back", |v| v.state.stage == Stage::Open).await;
+        see(&mut hosts, "how it is now", |v| heard(v) == on).await;
+        see(&mut guests, "how it is now, at the guest", |v| heard(v) == on).await;
+    }
+
+    // The guest takes the Pod over with the advertisement still playing.
+    let offer = Command::OfferHost { to: Some(ParticipantId::GUEST) };
+    host.command(offer).await.expect("offer");
+    see(&mut guests, "offered", |v| v.state.offer.is_some()).await;
+    guest.command(Command::AnswerOffer { accept: true }).await.expect("handoff");
+    see(&mut guests, "hosting", |v| v.state.role == Role::Host && heard(v)).await;
+    see(&mut hosts, "told by the new host", |v| v.state.role == Role::Guest && heard(v)).await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_dropped_offer_expires_and_an_edit_in_flight_reaches_the_new_host() {
     let net = net();

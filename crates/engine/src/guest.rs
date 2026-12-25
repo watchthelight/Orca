@@ -369,8 +369,19 @@ impl Guest {
             // dropped is certain to have arrived.
             self.core.told_caps.clone_from(&self.hello_caps);
             self.core.library.rejoined();
+            self.core.told_advert = None;
         }
         self.joined = joined;
+        // Only a host of minor 6 (Orca 2.2) knows the word; an older one would refuse it.
+        let knows = joined && self.side.session().seat().is_some_and(|seat| seat.minor >= 6);
+        let advert = self.core.advert;
+        if knows && self.core.told_advert != Some(advert) {
+            self.core.told_advert = Some(advert);
+            self.side.set_advert(now, advert);
+            // Nobody waits for the answer.
+            let (reply, _) = tokio::sync::oneshot::channel();
+            self.intend(now, Action::Advert { on: advert }, reply);
+        }
         if joined && let Some(profile) = self.core.untold_caps() {
             let effects = self.side.intend(now, OpId::random(), Action::Profile { profile });
             self.carry(now, effects);
@@ -473,6 +484,7 @@ impl Guest {
             chat_on: session.seat().is_some_and(|seat| seat.minor >= 5),
             chat: session.chat().to_vec(),
             adverts: session.adverts(),
+            can_start_without: false,
             can_ask: session.seat().is_some_and(|seat| seat.minor >= 7),
             voices: session
                 .seat()
@@ -515,16 +527,10 @@ impl Guest {
         match event {
             Local::Saw { observation, seen, advert } => {
                 self.core.saw(observation);
+                self.core.advert = advert;
+                self.side.set_advert(now, advert);
                 let effects = self.side.saw(now, seen);
                 self.carry(now, effects);
-                // Only a host of minor 6 (Orca 2.2) knows the word; an older one would refuse it.
-                let knows = self.side.session().seat().is_some_and(|seat| seat.minor >= 6);
-                if knows && advert != self.core.told_advert {
-                    self.core.told_advert = advert;
-                    // Nobody waits for the answer.
-                    let (reply, _) = tokio::sync::oneshot::channel();
-                    self.intend(now, Action::Advert { on: advert }, reply);
-                }
             }
             Local::Done { id, answer } => {
                 let effects = self.side.done(now, id, answer);

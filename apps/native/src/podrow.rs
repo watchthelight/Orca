@@ -267,6 +267,8 @@ impl Shell {
             self.send(serde_json::json!({"do": "answer_offer", "accept": false}));
         } else if pressed == keys::TAKE_BACK {
             self.send(serde_json::json!({"do": "offer_host", "to": null}));
+        } else if pressed == keys::START_WITHOUT {
+            self.send(serde_json::json!({"do": "play"}));
         } else if pressed == keys::END_NO {
             self.row.ending = false;
         } else if pressed == keys::END_YES {

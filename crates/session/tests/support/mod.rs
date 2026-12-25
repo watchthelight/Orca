@@ -203,6 +203,13 @@ pub struct Deck {
 }
 
 impl Deck {
+    /// How often this player was told to load `item`.
+    pub fn count_loads(&self, item: ItemId) -> usize {
+        let of =
+            |command: &Command| matches!(command, Command::Load { item: of, .. } if *of == item);
+        self.given.iter().filter(|(_, command)| of(command)).count()
+    }
+
     /// An open player with nothing in it.
     pub fn new(manners: Manners) -> Self {
         Self {

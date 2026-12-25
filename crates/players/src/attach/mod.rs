@@ -45,8 +45,12 @@ pub use cdp::AttachError;
 
 /// What the script may take: finding the track, loading it, the first seek.
 const SCRIPT_PATIENCE: Duration = Duration::from_secs(14);
-/// What YouTube Music's load may wait for the advertisements in front of a track.
+/// What SoundCloud's load may wait for the advertisements in front of a track.
 const ADVERT_PATIENCE: Duration = Duration::from_secs(70);
+/// The same for YouTube Music, whose advertisements can take minutes (190 s seen 2026-12-25).
+/// As long as a side of a Pod waits for such a load (`orca_session::ADVERT_LIMIT_US`), which
+/// gives up much sooner where no advertisement plays.
+const LONG_ADVERT_PATIENCE: Duration = Duration::from_secs(330);
 /// What one press of play, pause, seek or volume may take.
 const CONTROL_PATIENCE: Duration = Duration::from_secs(3);
 /// What a read or change of the listener's library may take.
@@ -435,12 +439,15 @@ pub(crate) async fn load(
     // YouTube Music without Premium plays an advertisement in front of many tracks, and so does
     // SoundCloud's page without the plan (30 seconds, seen 2026-12-17). Their scripts wait that
     // out, and are given the time for two of them.
-    let (more, patience) =
-        if matches!(provider, ProviderKind::YoutubeMusic | ProviderKind::SoundCloud) {
-            (format!(", {}", ADVERT_PATIENCE.as_millis()), ADVERT_PATIENCE + Duration::from_secs(4))
-        } else {
-            (String::new(), SCRIPT_PATIENCE)
-        };
+    let advert = match provider {
+        ProviderKind::YoutubeMusic => Some(LONG_ADVERT_PATIENCE),
+        ProviderKind::SoundCloud => Some(ADVERT_PATIENCE),
+        _ => None,
+    };
+    let (more, patience) = match advert {
+        Some(wait) => (format!(", {}", wait.as_millis()), wait + Duration::from_secs(4)),
+        None => (String::new(), SCRIPT_PATIENCE),
+    };
     let expression = format!("({})({id}, {start_ms}{more})", script_body(target.script));
     let answer = ask(provider, &mut page, &expression, patience).await?;
     if answer.get("ok").and_then(Value::as_bool) == Some(true) {

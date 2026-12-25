@@ -852,6 +852,20 @@ async fn offering_the_pod_waits_for_a_build_that_can_hand_it_over() {
 }
 
 #[tokio::test]
+async fn starting_without_the_one_who_hears_an_advertisement_is_a_play() {
+    use orca_interface::screens::pod::people::keys;
+    let mut shell = hosting();
+    let view = shell.view.clone().expect("a view");
+    assert!(shell.people_keys(keys::START_WITHOUT, &view));
+    assert!(shell.view.is_some() && !shell.row.ending);
+    let command = serde_json::json!({"do": "play"});
+    assert!(matches!(
+        serde_json::from_value::<orca_engine::Command>(command),
+        Ok(orca_engine::Command::Play)
+    ));
+}
+
+#[tokio::test]
 async fn ending_a_pod_somebody_is_in_is_asked_about_once() {
     use orca_interface::screens::pod::people::keys;
     let mut shell = hosting();

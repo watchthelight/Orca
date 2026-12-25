@@ -27,6 +27,9 @@ use crate::{
 
 /// A load that has no answer after this long has failed, in microseconds.
 pub const LOAD_LIMIT_US: u64 = 30_000_000;
+/// The same for a load that waits behind an advertisement: as long as the host waits for it,
+/// and the usual time after that.
+pub const ADVERT_LIMIT_US: u64 = crate::host::ADVERT_MS as u64 * 1_000 + LOAD_LIMIT_US;
 /// Play, pause or seek without an answer after this long has failed, in microseconds.
 pub const COMMAND_LIMIT_US: u64 = 6_000_000;
 /// Time between two reports of a side about itself, in microseconds.
@@ -176,6 +179,9 @@ struct Local {
     output: crate::voice::Output,
     alignment: crate::voice::Alignment,
     observed: Observed,
+    /// The player plays an advertisement now, and when the last one ended.
+    advert: bool,
+    advert_over: Option<u64>,
     /// The track that the last load that worked left in the player.
     held: Option<TrackMark>,
     playable: HashMap<ItemId, Playable>,
@@ -194,6 +200,8 @@ impl Local {
             output: crate::voice::Output::default(),
             alignment: crate::voice::Alignment::default(),
             observed: Observed::ABSENT,
+            advert: false,
+            advert_over: None,
             held: None,
             playable: HashMap::new(),
             command: None,
@@ -273,13 +281,32 @@ impl Local {
         out
     }
 
-    /// The time a command has, and what to do when it is up.
+    fn set_advert(&mut self, now: u64, on: bool) {
+        if self.advert && !on {
+            self.advert_over = Some(now);
+        }
+        self.advert = on;
+    }
+
+    /// The time a command has, and what to do when it is up. A load waits behind an
+    /// advertisement and has its usual time once that is over. One the Pod went on from is not
+    /// waited for any longer.
     fn limit(&self) -> Option<u64> {
-        self.command.map(|(_, command, since)| {
-            since.saturating_add(match command {
-                Command::Load { .. } => LOAD_LIMIT_US,
-                Command::Play | Command::Pause | Command::Seek { .. } => COMMAND_LIMIT_US,
-            })
+        self.command.map(|(_, command, since)| match command {
+            Command::Load { item, .. } => {
+                if self.advert && !self.follower.wants(item) {
+                    return since;
+                }
+                let longest = since.saturating_add(ADVERT_LIMIT_US);
+                if self.advert {
+                    return longest;
+                }
+                let from = self.advert_over.map_or(since, |over| over.max(since));
+                from.saturating_add(LOAD_LIMIT_US).min(longest)
+            }
+            Command::Play | Command::Pause | Command::Seek { .. } => {
+                since.saturating_add(COMMAND_LIMIT_US)
+            }
         })
     }
 
@@ -657,6 +684,12 @@ impl HostSide {
     // -----------------------------------------------------------------------------------------
     // The host's player
     // -----------------------------------------------------------------------------------------
+
+    /// Whether the player plays an advertisement now. A load that waits behind one has longer.
+    /// Told before [`Self::saw`] with what the player shows at that moment.
+    pub fn set_advert(&mut self, now: HostMicros, on: bool) {
+        self.local.set_advert(now, on);
+    }
 
     /// What the host's player shows now.
     pub fn saw(&mut self, now: HostMicros, observed: Observed) -> Vec<HostEffect> {
@@ -1061,6 +1094,12 @@ impl GuestSide {
     // -----------------------------------------------------------------------------------------
     // The guest's player
     // -----------------------------------------------------------------------------------------
+
+    /// Whether the player plays an advertisement now. A load that waits behind one has longer.
+    /// Told before [`Self::saw`] with what the player shows at that moment.
+    pub fn set_advert(&mut self, now: u64, on: bool) {
+        self.local.set_advert(now, on);
+    }
 
     /// What the guest's player shows now.
     pub fn saw(&mut self, now: u64, observed: Observed) -> Vec<GuestEffect> {

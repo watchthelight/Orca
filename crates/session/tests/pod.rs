@@ -858,23 +858,132 @@ fn a_question_with_too_many_tracks_is_refused() {
     assert_eq!(world.host_act(Action::Ask { n: 1, tracks }), Err(RejectReason::Invalid));
 }
 
-/// The next track waits for a side whose player plays an advertisement, past the usual time
-/// for a load, and starts once the advertisement is over.
-#[test]
-fn the_pod_waits_for_an_advertisement_and_not_for_ever() {
+/// Tells both the guest's side and the Pod about an advertisement, as the engine does.
+fn guest_advert(world: &mut World, on: bool) {
+    let now = world.guest_now();
+    world.guest.set_advert(now, on);
+    world.guest_act(Action::Advert { on });
+}
+
+/// A Pod that goes on to a track the guest's player takes `load_ms` to hold, behind an
+/// advertisement.
+fn behind_an_advertisement(load_ms: u64) -> World {
     let mut world = pod();
-    // The guest's player takes 40 s to hold the next track: an advertisement plays first.
-    world.guest_deck.manners.load_us = 40_000_000;
+    world.guest_deck.manners.load_us = load_ms * 1_000;
     world.host_act(Action::Skip { item: A }).expect("the host may skip");
-    world.guest_act(Action::Advert { on: true });
-    world.run(25_000);
-    assert_eq!(world.timeline().state, PlayState::Preparing, "still waiting at 25 s");
+    guest_advert(&mut world, true);
+    world
+}
+
+/// The next track waits for a side whose player plays an advertisement, past the usual time
+/// for a load, and starts once the advertisement is over and the track is there. One of 190 s
+/// was seen on YouTube Music on 2026-12-25.
+#[test]
+fn the_pod_waits_for_a_long_advertisement() {
+    let mut world = behind_an_advertisement(192_000);
+    world.run(190_000);
+    assert_eq!(world.timeline().state, PlayState::Preparing, "still waiting at 190 s");
     assert!(world.host.session().adverts().contains(&world.guest.session().you()));
-    // The advertisement is over and the guest's player holds the track.
-    world.guest_act(Action::Advert { on: false });
-    world.run(17_000);
+    // The advertisement is over. The guest's player holds the track two seconds later, and
+    // nobody starts before that.
+    guest_advert(&mut world, false);
+    world.run(1_000);
+    assert_eq!(world.timeline().state, PlayState::Preparing, "the track is not there yet");
+    world.run(5_000);
     assert_eq!(world.timeline().state, PlayState::Playing);
     assert!(world.both_on(B), "both players hold the next track");
+    assert_eq!(world.guest_deck.count_loads(B), 1, "one load, and no second try");
+    assert!(world.timeline().position_ms == 0);
+}
+
+/// Two advertisements in a row, with a moment between them, are waited for like one.
+#[test]
+fn the_pod_waits_for_a_second_advertisement() {
+    let mut world = behind_an_advertisement(100_000);
+    world.run(60_000);
+    guest_advert(&mut world, false);
+    world.run(800);
+    guest_advert(&mut world, true);
+    world.run(38_000);
+    assert_eq!(world.timeline().state, PlayState::Preparing);
+    guest_advert(&mut world, false);
+    world.run(5_000);
+    assert_eq!(world.timeline().state, PlayState::Playing);
+    assert!(world.both_on(B));
+}
+
+/// An advertisement that never ends does not hold the Pod for ever.
+#[test]
+fn an_advertisement_that_stands_still_is_given_up() {
+    let mut world = behind_an_advertisement(3_600_000);
+    world.run(u64::from(orca_session::ADVERT_MS) + 14_000);
+    assert_eq!(world.timeline().state, PlayState::Preparing);
+    world.run(4_000);
+    assert_eq!(world.timeline().state, PlayState::Playing, "the host plays on without the guest");
+}
+
+/// Without an advertisement a side that does not answer is waited for as long as before.
+#[test]
+fn a_slow_player_without_an_advertisement_has_the_usual_time() {
+    let mut world = pod();
+    world.guest_deck.manners.load_us = 60_000_000;
+    world.host_act(Action::Skip { item: A }).expect("the host may skip");
+    world.run(14_000);
+    assert_eq!(world.timeline().state, PlayState::Preparing);
+    assert!(!world.host.session().may_start_without());
+    assert_eq!(world.host_act(Action::Play), Ok(Outcome::Noop), "nothing to start without");
+    world.run(3_000);
+    assert_eq!(world.timeline().state, PlayState::Playing);
+}
+
+/// The host starts without the side that hears an advertisement, and that side comes in where
+/// the Pod is once it has the track.
+#[test]
+fn the_host_starts_without_the_side_that_hears_an_advertisement() {
+    let mut world = behind_an_advertisement(42_000);
+    assert!(!world.host.session().may_start_without(), "the host's player has nothing yet");
+    world.run(5_000);
+    assert!(world.host.session().may_start_without());
+    assert_eq!(world.host_act(Action::Play), Ok(Outcome::Applied));
+    world.run(3_000);
+    assert_eq!(world.timeline().state, PlayState::Playing);
+    assert!(!world.host.session().may_start_without());
+    world.run(32_000);
+    guest_advert(&mut world, false);
+    world.run(12_000);
+    assert!(world.both_on(B));
+    assert_eq!(world.guest_deck.count_loads(B), 1);
+    assert!(world.guest_error_ms().abs() < 120, "off by {} ms", world.guest_error_ms());
+}
+
+/// The Pod goes on from a track while an advertisement plays in front of it. Nobody waits for
+/// that advertisement any more: the side gives the load up and takes the next track.
+#[test]
+fn a_skip_does_not_wait_for_the_advertisement_in_front_of_the_track_before() {
+    let mut world = behind_an_advertisement(190_000);
+    world.run(20_000);
+    assert_eq!(world.timeline().state, PlayState::Preparing);
+    world.guest_deck.manners.load_us = 1_100_000;
+    world.host_act(Action::Skip { item: B }).expect("the host may skip");
+    world.run(500);
+    guest_advert(&mut world, false);
+    world.run(5_000);
+    assert_eq!(world.timeline().state, PlayState::Playing);
+    assert!(world.both_on(C), "both players hold the track after it");
+}
+
+/// A guest who comes back is asked anew: what its player did meanwhile was not heard.
+#[test]
+fn an_advertisement_is_forgotten_when_a_guest_comes_back() {
+    let mut world = pod();
+    world.guest_act(Action::Advert { on: true });
+    world.run(500);
+    assert_eq!(world.host.session().adverts().len(), 1);
+    world.cut();
+    world.run(10_000);
+    assert_eq!(world.guest.session().stage(), Stage::Joined, "back in the Pod");
+    assert!(world.host.session().adverts().is_empty());
+    assert!(world.guest.session().adverts().is_empty());
 }
 
 /// A side that leaves while its player plays an advertisement is not waited for any more.

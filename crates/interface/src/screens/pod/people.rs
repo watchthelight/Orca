@@ -35,6 +35,8 @@ pub mod keys {
     pub const ACCEPT: Key = key("pod.offer.accept");
     pub const DECLINE: Key = key("pod.offer.decline");
     pub const TAKE_BACK: Key = key("pod.offer.take-back");
+    /// Beside the line about an advertisement: starts the track without waiting for it.
+    pub const START_WITHOUT: Key = key("pod.start-without");
     pub const END_YES: Key = key("pod.end.yes");
     pub const END_NO: Key = key("pod.end.no");
     /// The icon beside a name that asks to be friends: `sub(BEFRIEND, seat)`.
@@ -45,6 +47,11 @@ pub mod keys {
 
 /// From this many people on, the row shows pictures only (lib/pod.ts, CROWDED_FROM).
 const CROWDED_FROM: usize = 4;
+
+/// The same while "Start anyway" stands in the row, which takes the room of one of them.
+fn crowded(view: &PodView) -> bool {
+    1 + view.guests.len() + usize::from(view.can_start_without) >= CROWDED_FROM
+}
 
 /// One guest's menu as the shell holds it: whose it is, whether its removal was chosen once,
 /// whether it is open (a menu that was closed is drawn on while it goes out) and how far it has
@@ -505,7 +512,14 @@ fn said(view: &PodView, row: &Row) -> Option<String> {
         .filter(|p| view.adverts.contains(&p.id) && p.id != view.you)
         .map(|p| p.name.clone())
         .collect();
-    Some(lines::ad_wait(&names, view.adverts.contains(&view.you)))
+    // With "Start anyway" beside it the line has no room for a name. The name's own line says
+    // "Playing an ad" then, except in a crowded row, which has the room.
+    let yours = view.adverts.contains(&view.you);
+    let short = names.iter().all(|name| name.chars().count() <= lines::ASK_NAME_CHARS);
+    if view.can_start_without && !yours && !(crowded(view) && short) {
+        return Some(lines::ad_wait(&[], false));
+    }
+    Some(lines::ad_wait(&names, yours))
 }
 
 /// The question or the button at the end of the row.
@@ -587,7 +601,7 @@ fn ending(ui: &mut Ui, view: &PodView, row: &Row, hosting: bool) -> Vec<Node> {
 pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
     let theme = ui.theme;
     let hosting = view.is_host();
-    let crowded = 1 + view.guests.len() >= CROWDED_FROM;
+    let crowded = crowded(view);
     let mut list = Vec::new();
     if let Some(host) = &view.host {
         let mut inside = who(ui, view, host, crowded);
@@ -643,9 +657,9 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
     if hosting && !view.full() {
         // A crowded row shows the invite seat's circle alone, as it shows the people's
         // pictures alone (2.5.6 People.svelte: `.people--crowded .person__text`); the
-        // button keeps its name for a screen reader.
+        // button keeps its name for a screen reader. "Start anyway" needs the room as well.
         let mut inside = vec![avatar(ui, None, 0.0, 32.0, false)];
-        if !crowded {
+        if !crowded && !view.can_start_without {
             inside.push(
                 Node::new(Style {
                     display: Display::Flex,
@@ -697,6 +711,17 @@ pub fn people(ui: &mut Ui, view: &PodView, row: &Row) -> Node {
                 .access(accesskit::Role::Status, said.clone())
                 .live(orca_ui::tree::Live::Polite),
         );
+        // The question before the end of the Pod and an offer have buttons of their own.
+        if view.can_start_without && !row.asking && view.offer.is_none() {
+            let mut start = Button::new(
+                keys::START_WITHOUT,
+                "start-without",
+                Kind::Quiet,
+                lines::START_WITHOUT,
+            );
+            start.style = text::BODY;
+            end.push(button(ui, start).title(lines::START_WITHOUT_TIP));
+        }
     }
     if view.player.provider == "simulated" {
         end.push(

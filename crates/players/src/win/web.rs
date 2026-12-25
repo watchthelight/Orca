@@ -192,6 +192,14 @@ impl Shared {
             Some(LoadedTrack { id: id.to_owned(), track: track.clone() });
     }
 
+    /// Notes whether the page plays an advertisement. A change is news even where nothing else
+    /// about the player changed, since a load waits longer behind one.
+    fn note_advert(&self, on: bool) {
+        if self.advert.swap(on, Ordering::Relaxed) != on {
+            self.tx.send_modify(|last| last.changed += 1);
+        }
+    }
+
     /// Publishes what the page showed at `at`, if it is news.
     fn show(&self, mut seen: Seen, at: Instant) {
         // Held until it is published, so that a load that lands now is not followed by the
@@ -321,17 +329,17 @@ async fn look(provider: ProviderKind, shared: Arc<Shared>) {
                 answered = now;
                 let seen = read(provider, &answer);
                 let advert = answer.get("state").and_then(Value::as_str) == Some("advert");
-                shared.advert.store(advert, Ordering::Relaxed);
+                shared.note_advert(advert);
                 let holds = shared.muted.load(Ordering::Relaxed);
                 if holds && !seen.muted && seen.track.is_some() {
                     let _ = attach::control(provider, Control::Mute(true)).await;
-                } else if left_muted(provider, holds, seen.muted) {
+                } else if left_muted(provider, holds, &answer) {
                     let _ = attach::control(provider, Control::Mute(false)).await;
                 }
                 shared.show(seen, at);
             }
             Err(error) if page_gone(&error, now - answered) => {
-                shared.advert.store(false, Ordering::Relaxed);
+                shared.note_advert(false);
                 shared.gone();
             }
             // A slow or refused answer says nothing new.
@@ -472,10 +480,18 @@ impl Player for WebPlayer {
 /// keeps its volume over a restart of its window. A window that was closed while Orca held it
 /// muted, or an Orca that ended without its farewell, would leave the listener a player that
 /// is silent for no reason they can see, so that mute is lifted and the level comes back.
-/// YouTube Music's mute is the page's own button, which the listener may have pressed: it is
-/// left alone.
-fn left_muted(provider: ProviderKind, holds: bool, page_muted: bool) -> bool {
-    provider == ProviderKind::AppleMusic && !holds && page_muted
+///
+/// YouTube Music's page has a mute button, which the listener may have pressed: that one is left
+/// alone. Orca's mute there is the player at level 0 under a slider that stays where it was,
+/// and the page says apart whether it is on (`orcaMuted`). The browser pauses a page that is
+/// muted by its button and hidden, and keeps one at level 0 playing (measured 2026-12-25).
+fn left_muted(provider: ProviderKind, holds: bool, answer: &Value) -> bool {
+    let word = match provider {
+        ProviderKind::AppleMusic => "muted",
+        ProviderKind::YoutubeMusic => "orcaMuted",
+        _ => return false,
+    };
+    !holds && answer.get(word).and_then(Value::as_bool) == Some(true)
 }
 
 #[cfg(test)]
@@ -484,11 +500,15 @@ mod tests {
 
     #[test]
     fn a_mute_nobody_holds_is_lifted_only_where_the_mute_is_orcas_own() {
-        assert!(left_muted(ProviderKind::AppleMusic, false, true));
-        assert!(!left_muted(ProviderKind::AppleMusic, true, true));
-        assert!(!left_muted(ProviderKind::AppleMusic, false, false));
+        let (on, off) = (json!({ "muted": true }), json!({ "muted": false }));
+        assert!(left_muted(ProviderKind::AppleMusic, false, &on));
+        assert!(!left_muted(ProviderKind::AppleMusic, true, &on));
+        assert!(!left_muted(ProviderKind::AppleMusic, false, &off));
         // YouTube Music's page has a mute button the listener may have pressed.
-        assert!(!left_muted(ProviderKind::YoutubeMusic, false, true));
+        assert!(!left_muted(ProviderKind::YoutubeMusic, false, &on));
+        let orcas = json!({ "muted": true, "orcaMuted": true });
+        assert!(left_muted(ProviderKind::YoutubeMusic, false, &orcas));
+        assert!(!left_muted(ProviderKind::YoutubeMusic, true, &orcas));
     }
 
     const PROVIDER: ProviderKind = ProviderKind::YoutubeMusic;
@@ -578,6 +598,22 @@ mod tests {
         assert_eq!(track.artists, vec!["C418".to_owned()]);
         assert_eq!(track.duration_ms, 215_000);
         assert_eq!(seen.position_ms, Some(12_000));
+    }
+
+    /// The page can come to an advertisement from a state that looks the same from outside.
+    #[test]
+    fn an_advertisement_is_told_when_it_starts_and_when_it_ends() {
+        let shared = Shared::new();
+        let mut news = shared.tx.subscribe();
+        shared.note_advert(false);
+        assert!(!news.has_changed().expect("the sender is there"));
+        for on in [true, false] {
+            shared.note_advert(on);
+            assert!(news.has_changed().expect("the sender is there"));
+            news.mark_unchanged();
+            shared.note_advert(on);
+            assert!(!news.has_changed().expect("the sender is there"), "said once");
+        }
     }
 
     #[test]

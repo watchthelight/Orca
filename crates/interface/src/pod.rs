@@ -251,6 +251,8 @@ pub struct PodView {
     pub chat_on: bool,
     pub chat: Vec<ChatLine>,
     pub adverts: Vec<Seat>,
+    /// Host: play starts the track now, without the side whose advertisement it waits for.
+    pub can_start_without: bool,
     pub can_ask: bool,
     /// Whether the host's Orca knows the balance request (protocol minor 9).
     pub can_balance: bool,
