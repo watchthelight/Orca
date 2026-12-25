@@ -293,6 +293,10 @@ impl WinMediaPlayer {
         program(self.shared.provider).unwrap_or_default()
     }
 
+    fn levels(&self) -> PlayerLevels {
+        PlayerLevels { program: self.program(), provider: self.shared.provider }
+    }
+
     fn session(&self) -> Result<Session, CommandError> {
         self.shared.session().ok_or(CommandError::NoPlayer)
     }
@@ -809,6 +813,58 @@ const SETTLED_AFTER_PLAY: Duration = Duration::from_secs(3);
 /// A rise above the settled level that counts as a jump, not a rounding difference.
 const SETTLED_RISE: f32 = 0.02;
 
+/// A mixer level below this counts as none: the log shows it as 0.000.
+const NO_LEVEL: f32 = 0.0005;
+/// How long a held first play waits, at most, for TIDAL to name its own level.
+const OWN_LEVEL_WAIT: Duration = Duration::from_millis(500);
+
+/// What the two watches over a player's level read and write.
+trait Levels: Send + Sync + 'static {
+    /// The highest mixer level of the player's sessions.
+    fn loudest(&self) -> Option<f32>;
+    /// Writes a level to every session of the player.
+    fn put(&self, level: f32);
+    /// The level of the player's own slider, where the slider is what writes the mixer.
+    fn own(&self) -> impl Future<Output = Option<f32>> + Send;
+}
+
+/// The player's sessions in the Windows mixer, and TIDAL's slider through its page.
+struct PlayerLevels {
+    program: &'static str,
+    provider: ProviderKind,
+}
+
+impl Levels for PlayerLevels {
+    fn loudest(&self) -> Option<f32> {
+        raw::audio_sessions(self.program).ok()?.iter().map(|one| one.volume).reduce(f32::max)
+    }
+
+    fn put(&self, level: f32) {
+        let _ = raw::set_volume(self.program, level);
+    }
+
+    async fn own(&self) -> Option<f32> {
+        // Only TIDAL writes its slider into the mixer. For another player a mixer level of 0
+        // is the listener's and stays.
+        if self.provider != ProviderKind::Tidal {
+            return None;
+        }
+        attach::control(self.provider, attach::Control::Level).await.ok().flatten()
+    }
+}
+
+/// The level to keep after a load that found the mixer at `mixer`. A TIDAL that was just
+/// started has its session at 0 until its first track, whatever its slider says, and a load
+/// can be over before TIDAL writes a level (2026-12-22: 31 ms before). That 0 is not the
+/// listener's level, so the slider's is kept in its place. With the slider at 0 too, or not
+/// known, 0 stays.
+fn level_to_keep(mixer: f32, own: Option<f32>) -> f32 {
+    match own {
+        Some(own) if mixer < NO_LEVEL && own > 0.0 => own,
+        _ => mixer,
+    }
+}
+
 /// The owner heard TIDAL start a track loud and then drop to his level (2026-12-13), with the
 /// volume going through TIDAL's own slider, where `keep_level` does nothing. TIDAL writes the
 /// mixer level of its own slider while it takes a track, and the load holds the mute through
@@ -816,48 +872,43 @@ const SETTLED_RISE: f32 = 0.02;
 /// the load is kept: until shortly after the track began to play, a mixer level above it, or
 /// a new session that starts above it, is put back down. A change of TIDAL's own slider in the
 /// meantime ends the watch, so a move by the person is never undone.
-fn keep_settled(
-    program: &'static str,
-    provider: ProviderKind,
-    mut rx: watch::Receiver<Observation>,
-) {
-    let Some(settled) = raw::audio_sessions(program)
-        .ok()
-        .and_then(|all| all.iter().map(|one| one.volume).reduce(f32::max))
-    else {
-        return;
-    };
-    tokio::spawn(async move {
-        let own = attach::control(provider, attach::Control::Level).await.ok().flatten();
-        log::info!(target: "orca::players", "tidal load settled at mixer {settled:.3}, own {own:?}");
-        let until = Instant::now() + SETTLED_WATCH;
-        let mut playing_since: Option<Instant> = None;
-        while Instant::now() < until {
-            if rx.borrow_and_update().state == PlayerState::Playing {
-                let since = *playing_since.get_or_insert_with(Instant::now);
-                if since.elapsed() > SETTLED_AFTER_PLAY {
-                    return;
-                }
+async fn keep_settled(levels: impl Levels, settled: f32, mut rx: watch::Receiver<Observation>) {
+    let mut own = levels.own().await;
+    let mut target = level_to_keep(settled, own);
+    log::info!(
+        target: "orca::players",
+        "tidal load settled at mixer {settled:.3}, own {own:?}; keeping {target:.3}"
+    );
+    let until = Instant::now() + SETTLED_WATCH;
+    let mut playing_since: Option<Instant> = None;
+    while Instant::now() < until {
+        if rx.borrow_and_update().state == PlayerState::Playing {
+            let since = *playing_since.get_or_insert_with(Instant::now);
+            if since.elapsed() > SETTLED_AFTER_PLAY {
+                return;
             }
-            let high = raw::audio_sessions(program).ok().and_then(|all| {
-                all.iter().map(|one| one.volume).find(|level| *level > settled + SETTLED_RISE)
-            });
-            if let Some(high) = high {
-                let now_own =
-                    attach::control(provider, attach::Control::Level).await.ok().flatten();
-                if own.is_some() && now_own != own {
-                    log::info!(target: "orca::players", "tidal own level moved to {now_own:?}; watch ends");
-                    return;
-                }
-                let _ = raw::set_volume(program, settled);
+        }
+        if let Some(high) = levels.loudest().filter(|level| *level > target + SETTLED_RISE) {
+            let now_own = levels.own().await;
+            if own.is_some() && now_own != own {
+                log::info!(target: "orca::players", "tidal own level moved to {now_own:?}; watch ends");
+                return;
+            }
+            // The page did not answer before and does now.
+            if own.is_none() {
+                own = now_own;
+                target = level_to_keep(settled, own);
+            }
+            if high > target + SETTLED_RISE {
+                levels.put(target);
                 log::warn!(
                     target: "orca::players",
-                    "tidal mixer rose to {high:.3} after a load; put back to {settled:.3}"
+                    "tidal mixer rose to {high:.3} after a load; put back to {target:.3}"
                 );
             }
-            sleep(Duration::from_millis(20)).await;
         }
-    });
+        sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// How long a first play waits, at most, for the player to play at its level.
@@ -869,13 +920,19 @@ const START_STEADY: u32 = 3;
 /// How often the level is looked at while the first play is held.
 const START_LOOK: Duration = Duration::from_millis(20);
 
-/// The mixer level a loaded track has to start at, or `None` when there is nothing to hold:
-/// the level chosen in Orca, or else the highest level the player's sessions have now.
-fn start_level(program: &'static str, wake: &Wake) -> Option<f32> {
-    let chosen = wake.volume.lock().ok().and_then(|level| *level);
-    chosen.or_else(|| {
-        raw::audio_sessions(program).ok()?.iter().map(|one| one.volume).reduce(f32::max)
-    })
+/// The mixer level a loaded track has to start at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum StartLevel {
+    /// The level chosen in Orca. It is kept as it is, 0 too.
+    Chosen(f32),
+    /// The highest level the player's sessions had after the load.
+    Settled(f32),
+}
+
+/// The level a loaded track has to start at, or `None` when there is nothing to hold: the
+/// level chosen in Orca, or else the one the mixer showed after the load.
+fn start_level(chosen: Option<f32>, settled: Option<f32>) -> Option<StartLevel> {
+    chosen.map(StartLevel::Chosen).or(settled.map(StartLevel::Settled))
 }
 
 /// What a held first play does after one look at the player.
@@ -916,16 +973,31 @@ fn start_step(
         Start::Hold
     }
 }
+
 /// Holds the first play of a loaded track muted until the player plays at `target`, putting
 /// the level back whenever the player raises it. Gives up after `START_HOLD`; the mute
 /// comes off either way. Runs on its own task.
 async fn start_at(
-    program: &'static str,
+    levels: impl Levels,
     mut rx: watch::Receiver<Observation>,
-    target: f32,
+    start: StartLevel,
     mut guard: MuteGuard,
 ) {
     let until = Instant::now() + START_HOLD;
+    let target = match start {
+        // The player was asked to play already: nothing waits for this but the mute.
+        StartLevel::Settled(mixer) if mixer < NO_LEVEL => {
+            let mut own = std::pin::pin!(timeout(OWN_LEVEL_WAIT, levels.own()));
+            loop {
+                // A session that appears in the meantime is muted too.
+                guard.engage();
+                if let Ok(own) = timeout(START_LOOK, &mut own).await {
+                    break level_to_keep(mixer, own.ok().flatten());
+                }
+            }
+        }
+        StartLevel::Chosen(level) | StartLevel::Settled(level) => level,
+    };
     let mut playing_since: Option<Instant> = None;
     let mut steady = 0;
     let mut put_back = 0u32;
@@ -937,15 +1009,12 @@ async fn start_at(
         } else {
             playing_since = None;
         }
-        let loudest = raw::audio_sessions(program)
-            .ok()
-            .and_then(|all| all.iter().map(|one| one.volume).reduce(f32::max));
         let playing_for = playing_since.map(|since| since.elapsed());
-        match start_step(target, playing_for, loudest, &mut steady) {
+        match start_step(target, playing_for, levels.loudest(), &mut steady) {
             Start::Hold => {}
             Start::PutBack(level) => {
                 put_back += 1;
-                let _ = raw::set_volume(program, level);
+                levels.put(level);
             }
             Start::Release => {
                 log::info!(
@@ -1021,18 +1090,19 @@ impl Player for WinMediaPlayer {
             })
             .await;
         }
-        // TIDAL's level is read while the mute still holds, so the watch starts from the level
-        // TIDAL wrote during the load and not from one a moment later.
-        if result.is_ok()
-            && self.shared.provider == ProviderKind::Tidal
-            && self.shared.wake.volume.lock().is_ok_and(|level| level.is_none())
-        {
-            keep_settled(self.program(), self.shared.provider, self.rx.clone());
-        }
         // The level the track has to start at: the one chosen in Orca, or else the one the
-        // player settled on during the load. Read while the mute holds.
-        let start =
-            if result.is_ok() { start_level(self.program(), &self.shared.wake) } else { None };
+        // player settled on during the load. Read once for both watches, while the mute holds,
+        // so that they start from the level TIDAL wrote during the load and not from one a
+        // moment later.
+        let chosen = self.shared.wake.volume.lock().ok().and_then(|level| *level);
+        let settled = if result.is_ok() { self.levels().loudest() } else { None };
+        if self.shared.provider == ProviderKind::Tidal
+            && chosen.is_none()
+            && let Some(settled) = settled
+        {
+            tokio::spawn(keep_settled(self.levels(), settled, self.rx.clone()));
+        }
+        let start = if result.is_ok() { start_level(chosen, settled) } else { None };
         if let Ok(mut level) = self.shared.start_level.lock() {
             *level = start;
         }
@@ -1071,7 +1141,7 @@ impl Player for WinMediaPlayer {
             // The hold goes on by itself, so that play returns when the player was asked, as
             // before: the engine times the start from the player's own reports.
             (Some(level), Some(guard)) if sent.is_ok() => {
-                tokio::spawn(start_at(self.program(), self.rx.clone(), level, guard));
+                tokio::spawn(start_at(self.levels(), self.rx.clone(), level, guard));
             }
             (_, Some(mut guard)) => guard.release(),
             _ => {}
@@ -1369,5 +1439,123 @@ mod tests {
         let mut steady = START_STEADY;
         assert_eq!(start_step(0.12, late, Some(0.3), &mut steady), Start::PutBack(0.12));
         assert_eq!(steady, 0);
+    }
+
+    /// A TIDAL whose mixer level and slider the test sets. `writes` is what TIDAL writes into
+    /// its mixer, each at its time after the start, as in the recording of 2026-12-22.
+    #[derive(Clone)]
+    struct FakeTidal(std::sync::Arc<FakeState>);
+
+    struct FakeState {
+        since: tokio::time::Instant,
+        own: Option<f32>,
+        mixer: std::sync::Mutex<f32>,
+        writes: std::sync::Mutex<Vec<(u64, f32)>>,
+    }
+
+    impl FakeTidal {
+        fn new(mixer: f32, own: Option<f32>, writes: &[(u64, f32)]) -> Self {
+            Self(std::sync::Arc::new(FakeState {
+                since: tokio::time::Instant::now(),
+                own,
+                mixer: std::sync::Mutex::new(mixer),
+                writes: std::sync::Mutex::new(writes.to_vec()),
+            }))
+        }
+
+        fn mixer(&self) -> f32 {
+            let now = self.0.since.elapsed().as_millis() as u64;
+            let mut mixer = self.0.mixer.lock().expect("the mixer");
+            self.0.writes.lock().expect("the writes").retain(|&(at, level)| {
+                if at <= now {
+                    *mixer = level;
+                }
+                at > now
+            });
+            *mixer
+        }
+    }
+
+    impl super::Levels for FakeTidal {
+        fn loudest(&self) -> Option<f32> {
+            Some(self.mixer())
+        }
+
+        fn put(&self, level: f32) {
+            *self.0.mixer.lock().expect("the mixer") = level;
+        }
+
+        async fn own(&self) -> Option<f32> {
+            self.0.own
+        }
+    }
+
+    fn playing() -> super::watch::Receiver<super::Observation> {
+        super::watch::channel(super::Observation::new(super::PlayerState::Playing)).1
+    }
+
+    /// Runs the watch after a load that found `mixer`, and returns the level it leaves.
+    async fn after_load(mixer: f32, own: Option<f32>, writes: &[(u64, f32)]) -> f32 {
+        let tidal = FakeTidal::new(mixer, own, writes);
+        super::keep_settled(tidal.clone(), mixer, playing()).await;
+        tidal.mixer()
+    }
+
+    /// Runs a held first play, and returns the level at which the mute comes off.
+    async fn after_start(
+        chosen: Option<f32>,
+        mixer: f32,
+        own: Option<f32>,
+        writes: &[(u64, f32)],
+    ) -> f32 {
+        let tidal = FakeTidal::new(mixer, own, writes);
+        let start = super::start_level(chosen, Some(mixer)).expect("a level");
+        // No program has this name, so the guard finds no session to mute.
+        let guard = super::MuteGuard::new("orca-test-no-such-player.exe", None);
+        super::start_at(tidal.clone(), playing(), start, guard).await;
+        tidal.mixer()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tidal_at_no_mixer_level_yet_keeps_the_level_of_its_slider() {
+        // TIDAL writes its slider's level: it stays.
+        assert_eq!(after_load(0.0, Some(0.09), &[(2000, 0.09)]).await, 0.09);
+        assert_eq!(after_start(None, 0.0, Some(0.09), &[(60, 0.09)]).await, 0.09);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tidal_jumping_to_full_goes_back_to_the_level_of_its_slider() {
+        assert_eq!(after_load(0.0, Some(0.09), &[(40, 1.0)]).await, 0.09);
+        assert_eq!(after_start(None, 0.0, Some(0.09), &[(60, 1.0)]).await, 0.09);
+        // A level the load did settle on is the one kept, also below the slider's.
+        assert_eq!(after_load(0.05, Some(0.09), &[(40, 1.0)]).await, 0.05);
+        assert_eq!(after_start(None, 0.05, Some(0.09), &[(60, 1.0)]).await, 0.05);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn tidal_with_its_slider_at_nothing_stays_silent() {
+        assert_eq!(after_load(0.0, Some(0.0), &[(40, 1.0)]).await, 0.0);
+        assert_eq!(after_start(None, 0.0, Some(0.0), &[(60, 1.0)]).await, 0.0);
+        // The slider's level is not known: 0 stays, as before.
+        assert_eq!(after_load(0.0, None, &[(40, 1.0)]).await, 0.0);
+        assert_eq!(after_start(None, 0.0, None, &[(60, 1.0)]).await, 0.0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_level_chosen_in_orca_wins_over_the_slider() {
+        assert_eq!(after_start(Some(0.0), 0.0, Some(0.09), &[(60, 0.09)]).await, 0.0);
+        assert_eq!(after_start(Some(0.3), 0.0, Some(0.09), &[(60, 1.0)]).await, 0.3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_first_play_at_no_level_is_not_held_longer() {
+        for own in [Some(0.09), Some(0.0)] {
+            let since = tokio::time::Instant::now();
+            after_start(None, 0.0, own, &[]).await;
+            let at_zero = since.elapsed();
+            let since = tokio::time::Instant::now();
+            after_start(None, 0.09, own, &[]).await;
+            assert_eq!(at_zero, since.elapsed());
+        }
     }
 }
