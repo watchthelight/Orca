@@ -1,7 +1,65 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-23.
+Last updated: 2026-12-25.
+
+## Correction storms (2026-12-25)
+
+The owner counted 24 corrections in one evening's Pod. Fixed in
+crates/sync, crates/session, crates/engine and the Windows seek in
+crates/players. Status: Passed simulation. Not run on a real player.
+Keep 3.1.112 and 3.1.82 open. No audit increment.
+
+What the review of the code found. Each has a test now. The seek tests
+were written with the new code and were not run against the old one:
+
+- A seek read back from the media controls was thrown away when the
+  page answered more than 40 ms after the player had published. The same
+  position was then sent again, up to five times, half a second apart,
+  to a player that ran. Loads failed the same way ("timed out at seek")
+  when the player stood at the start and published nothing.
+- One report was enough for a correction. A read-only watch of Spotify
+  on this computer saw a report every 4.5 seconds or so, and one that
+  was 125 ms off by itself. The threshold is 120 ms.
+- One slow seek on a busy computer was learned as what the player is
+  like, so the next one missed the other way.
+- A length that moved by a millisecond made a track another track, and
+  the Pod skipped. #102 fixed that for the web players. Now a track is
+  its title and artists, with a length within two seconds, everywhere.
+- A second reading of the change found eight more faults, in it and
+  around it. Among them: a seek of less than 60 ms in a web player or
+  Qobuz was never published, so it was made again.
+
+`crates/session/tests/stress.rs` plays Pods of nine tracks with pauses,
+one of 71 minutes, on simulated players that are late, lose seeks and
+report wrong places. 24 seeds a case, 288 starts a case, both sides
+counted, `ORCA_STRESS_SEEDS=24 cargo test -p orca-session --test stress
+-- --nocapture`. Before is b0e29f9 with the old resend in the stand-in
+player. That switch was taken out of the test afterwards.
+
+| Case | Corrections before, after | Jumps before, after | Off at 95 percent before, after |
+| --- | --- | --- | --- |
+| Steady, TIDAL host, Spotify guest | 48, 48 | 50, 50 | 90, 91 ms |
+| Steady, web host, Spotify guest | 0, 0 | 6, 6 | 92, 92 ms |
+| Busy, TIDAL host, Spotify guest | 607, 309 | 1678, 323 | 462, 135 ms |
+| Busy, both Spotify | 601, 304 | 1983, 353 | 461, 138 ms |
+| Busy, web host, TIDAL guest | 476, 293 | 1006, 295 | 413, 120 ms |
+| Busy, rough link, both Spotify | 629, 328 | 2075, 371 | 458, 136 ms |
+
+- No skip nobody asked for in any case. Before there was one, in the
+  third. On a steady link no start or resume cost a side more than one
+  correction.
+- How often a real computer is as busy as the busy cases is not known.
+  The real Pod's log names no single correction, so which of these
+  faults made the 24 cannot be told. From now on the log has a line for
+  each correction, seek, unconfirmed seek and lost track, with numbers
+  and no titles (targets orca::sync and orca::players).
+- Another program's media session: a read-only probe kept the same
+  Spotify session with one present. That it makes Orca forget a track
+  is not shown, and nothing was changed for it beyond the length rule.
+- Not covered: a TIDAL track that shows the length of the one before it
+  until it plays. Discord Sync keeps its finer threshold of 40 ms and
+  so corrects more often than an ordinary Pod.
 
 ## Published 3.1.53 (2026-12-22 23:48 UTC)
 
