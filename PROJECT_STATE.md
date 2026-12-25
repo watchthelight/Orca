@@ -100,6 +100,38 @@ SoundCloud share. Keep 3.1.82 open for a live run. No audit increment.
 - Not tested live. Not covered: a page that changes the id itself during
   a song, and Qobuz, whose own watcher in qobuz.rs has no such rule.
 
+## Qobuz retest (2026-12-21)
+
+On 769824f with this fix, Windows 11 build 26200 and the Qobuz app
+8.3.0-b028, signed in. Run with `crates/players/examples/live.rs` and the
+real attach scripts, on the owner's word. Qobuz's own volume was 0 and
+its mixer sessions were muted. Its queue, index, position, volume and
+mixer mute were put back and read back. Keep 3.1.87 open for a
+link pasted into the app, a release the account may not stream and a
+delay on a real slow network. No audit increment.
+
+- Failed before the fix. A load that ended without an answer took its
+  mute off and nothing paused the track. With the track held back 8 s,
+  Orca gave up at 6.6 s, the track started at 8.6 s and played on until
+  it was paused by hand. With the lookup held back 16 s, Orca gave up at
+  14.6 s and the queue was replaced at 16.7 s. The delays were put into
+  the page by a test script. The app's requests do not go through its
+  page, so slowing the page's network changed nothing.
+- Passed live after the fix. The late track was paused 45 ms after
+  the app reported it playing. The late lookup left the player alone. A
+  load that was overtaken by a newer one did not replace it. Orca
+  now keeps the mute for up to 30 s after such a load and pauses the
+  track if it comes. Another track playing, a new load, a play or a
+  change of the mute ends the wait. The mute itself was not measured,
+  because the mixer was muted for the run.
+- Passed live. Loads of "Sweden" took 340 to 750 ms in six runs and
+  stopped paused at 60 s. Three wrong recordings were refused by title.
+  Two ids that are not in the catalog were refused and the player kept
+  its track.
+- The script half is in the private Orca-attach repository, pinned in
+  the release workflow at fa4c809. It has not shipped.
+  `cargo test --locked -p orca-players --lib qobuz` passed 7 tests.
+
 ## YouTube Music retest (2026-12-20)
 
 At a637942 on Windows 11 build 26200 with Edge 159.0.4402.72. Keep
