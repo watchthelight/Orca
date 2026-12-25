@@ -2,7 +2,8 @@
 
 # Orca repo rules for Claude Code sessions
 
-Read PROJECT_STATE.md first: it says which gate is open, what is done and what comes next. The
+Read the newest entries at the top of PROJECT_STATE.md first and find older evidence by its
+headings. TODO.md lists the open work. The
 directive at docs/prompts/orca-directive.md is the source of every requirement. Read the section that
 covers the work at hand before changing anything, and quote it when a requirement is in doubt.
 
@@ -52,47 +53,44 @@ records in the same workflow. Keep the linked GitHub issues current.
 
 ## Providers
 
-- Spotify and TIDAL are driven through the Windows media controls, the players' registered link
-  schemes, the Core Audio session API and the providers' official web APIs
-  (docs/decisions/0002-published-interfaces-only.md). One thing more, on the owner's word of
-  2026-12-12: Orca starts the players with a debugging port on the loopback address and asks the
-  player's own page to load an exact track (docs/decisions/0007-attach-to-the-players.md) and,
-  on his word of the same day, to search the player's own catalog and read one track's details
-  (docs/decisions/0009-the-players-own-catalogs.md) and, on his word of 2026-12-13 ("3: move
-  them."), to press the player's own play, pause, seek and volume controls
-  (docs/decisions/0011-the-players-own-controls.md). On his word of 2026-12-15 YouTube Music is a
-  third player: Orca opens its page in a Microsoft Edge app window of its own, with its own
-  profile and a debugging port, and does the same three things through that page, plus its mute,
-  and closes only that browser to restart it (docs/decisions/0020-youtube-music-through-its-page.md).
-  It never goes through the mixer or by the name `msedge.exe`, which the owner's own Edge
-  shares. On his word of the same day Qobuz is a fourth player: Orca starts the Qobuz desktop
-  app with a debugging port and does the same three things through its page, after handing the
-  page its own table of modules, since the app keeps its functions inside its bundle. Its mute
-  is the mixer's (docs/decisions/0021-qobuz-through-its-page.md). On his word of the same day
-  Apple Music's web player is a fifth player, opened like YouTube Music's page in an Edge app
-  window of Orca's with a profile of its own, which is kept so the listener stays signed in;
-  for a player that is a web page the connection also asks the browser to treat the page as
-  one on show while a track is loaded or started, since a browser holds back the sound of a
-  hidden page (docs/decisions/0023-apple-music-through-its-page.md). On his word of 2026-12-16
-  ("SoundCloud as a Pod service, attached to its web player like the others (no API)", repeated
-  2026-12-17) SoundCloud's web player is a sixth player, opened the same way in an Edge app
-  window of Orca's with a profile of its own that is kept, and no SoundCloud API or key is used.
-  On his word of 2026-12-17 ("SoundCloud make the best decision for user easement", and "It can
-  use any sort of debugging window for soundcloud it needs, as long as once someone is logged
-  in, they stay logged in") its page may also open pages of SoundCloud's own site in frames
-  nobody sees, in the same profile, for searches and to follow `on.soundcloud.com` share links;
-  only a track's address and public record are read, and the profile is never cleared or made
-  temporary (docs/decisions/0026-soundcloud-through-its-page.md). On the owner's word of
-  2026-12-17 Liminal (liminaldid.com) has a
-  window of its own in the same way: an Edge app window with a profile of Orca's, which the
-  listener signs in to once, in the window, and a debugging port on the loopback address. Orca
-  gives its page one small readable script (`TAP` in `crates/players/src/attach/liminal_window.rs`)
-  that keeps the answers to the page's own requests for the member list and for who is
-  fronting, and reads those back; no cookie, storage, header or token of the page is read, and
-  Orca never sees the password (docs/decisions/0027-liminal-profile-sync.md). The port is used
-  for those things and nothing else. No cookie, token or account
-  detail is read through it, and Orca itself sends no request to a private address: the player
-  asks its own service, as it does for its search field. A new use of the port needs the owner's word and a decision record first.
+- Orca reaches the players only in the ways listed here. The decision records hold the owner's
+  words and the reasons.
+  - Spotify and TIDAL: the Windows media controls, the players' registered link schemes, the Core
+    Audio session API and the providers' official web APIs
+    (docs/decisions/0002-published-interfaces-only.md).
+  - Spotify, TIDAL and every player below: Orca starts the player with a debugging port on the
+    loopback address. Through the player's own page it loads an exact track
+    (docs/decisions/0007-attach-to-the-players.md), searches the player's own catalog and reads
+    one track's details (docs/decisions/0009-the-players-own-catalogs.md), and presses the
+    player's own play, pause, seek and volume controls
+    (docs/decisions/0011-the-players-own-controls.md).
+  - YouTube Music: its page in a Microsoft Edge app window of Orca's, with its own profile. Its
+    mute is the page's. Restart closes only the player's tab, through its own port, and Apple
+    Music and SoundCloud restart the same way. Orca never goes through the mixer or by the name
+    `msedge.exe`, which the owner's own Edge shares
+    (docs/decisions/0020-youtube-music-through-its-page.md).
+  - Qobuz: the desktop app, after Orca hands the page its own table of modules. Its mute is the
+    mixer's (docs/decisions/0021-qobuz-through-its-page.md).
+  - Apple Music: its web player in an Edge app window like YouTube Music's. The profile is kept,
+    so the listener stays signed in. For a player that is a web page, the connection also asks
+    the browser to treat the page as one on show while a track is loaded or started, since a
+    browser holds back the sound of a hidden page
+    (docs/decisions/0023-apple-music-through-its-page.md).
+  - SoundCloud: its web player in an Edge app window with a kept profile. No SoundCloud API or key
+    is used. Its page may also open pages of SoundCloud's own site in frames nobody sees, in the
+    same profile, for searches and to follow `on.soundcloud.com` share links. Only a track's
+    address and public record are read. The profile is never cleared or made temporary
+    (docs/decisions/0026-soundcloud-through-its-page.md).
+- Liminal (liminaldid.com) has an Edge app window with a profile of Orca's and a debugging port on
+  the loopback address. The listener signs in once, in the window, and Orca never sees the
+  password. Orca gives the page one small readable script (`TAP` in
+  `crates/players/src/attach/liminal_window.rs`) that keeps the answers to the page's own requests
+  for the member list and for who is fronting, and reads those back. No cookie, storage, header or
+  token of the page is read (docs/decisions/0027-liminal-profile-sync.md).
+- The port is used for those things and nothing else. No cookie, token or account detail is read
+  through it, and Orca itself sends no request to a private address: the player asks its own
+  service, as it does for its search field. A new use of the port needs the owner's word and a
+  decision record first.
 - No audio is captured, sent or stored, ever.
 - Client secrets, tokens and refresh tokens never go into git, logs or the shipped app. Development
   secrets live in the watchthelight vault and in `%LOCALAPPDATA%\orca-dev` under DPAPI.
@@ -133,6 +131,10 @@ internet, changing DNS, spending money, using credentials that were not provided
   program's icon from the program file and keeps the picture by path, so a rebuilt program
   keeps its old picture there until NotchPixel is restarted. A stale icon in that taskbar is
   not a fault in Orca.
+- Releases ship `apps/native` (package and binary `orca-native`): a Rust shell over
+  `crates/interface`, `crates/ui` and `crates/app` (docs/decisions/0025). `apps/desktop` is the
+  older Tauri app, kept for reference tests and the end-to-end scripts. A change made only there
+  does not reach the shipped program.
 - `target/debug/orca.exe` comes in two kinds. `cargo build -p orca-desktop` makes the development
   one, which loads its pages from port 1420. `pnpm -C apps/desktop tauri build --debug --no-bundle`
   writes the same path with the pages inside, at the addresses a release uses. A later test or
@@ -174,7 +176,7 @@ internet, changing DNS, spending money, using credentials that were not provided
   release workflow reads them from repository variables. A run with `ORCA_DEV_PLAYER=sim` has
   no sign-in and does not touch the Windows Credential Manager. Starting a sign-in opens a tab
   in the browser of whoever sits at the machine.
-- The design laboratory (development pages only) shows the compact player in any Pod state:
+- The design laboratory (debug builds of either shell) shows the compact player in any Pod state:
   `ORCA_DEV_LAB="playing&compact=1"` with `ORCA_DEV_SIZE=360x160`. `ORCA_DEV_AT` is in the units
   of the display it lands on: on the display at 150 percent that begins at -2560, the pixel
   -2400,120 is asked for as -1600,80. A place on no display is dropped.
