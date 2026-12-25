@@ -20,7 +20,9 @@ the late Qobuz load (#98). No audit increment. PR #95 is not in it.
   outgoing rows and no UDP binding. No Pod was open.
 - Passed live. [Run 51864662046](https://github.com/watchthelight/Orca/actions/runs/51864662046)
   built and signed the native app. Windows startup, installation,
-  uninstall and upgrade from signed 3.1.53 passed.
+  uninstall and upgrade from signed 3.1.53 passed. The opening window
+  still extended past the right and bottom edges in the screenshot of
+  the 1024 by 768 desktop (#69).
 - The draft notes matched docs/releases/v3.1.54.md. All three SHA-256
   sums matched the downloads. Authenticode showed a valid timestamped
   signature from the same publisher as 3.1.53. File and product versions
