@@ -23,7 +23,7 @@ use windows::Media::Control::{
 use windows::core::RuntimeType;
 
 use super::owns_session;
-use super::player::WinConfig;
+use super::player::{StartLevel, WinConfig};
 use crate::types::{Observation, ObservedTrack, Position};
 
 /// Wakes the watcher, and counts what woke it.
@@ -101,7 +101,7 @@ pub(super) struct Shared {
     pub page_track: Mutex<Option<PageTrack>>,
     /// After a load: the mixer level the track must start at. The next play holds the player
     /// muted until it plays at that level (`WinMediaPlayer::play`).
-    pub start_level: Mutex<Option<f32>>,
+    pub start_level: Mutex<Option<StartLevel>>,
 }
 
 /// A track that the player's own page loaded, with the length the page named. TIDAL leaves the
@@ -650,7 +650,7 @@ mod tests {
                 ms: 2000,
                 old_position: None,
             })),
-            start_level: Mutex::new(Some(0.7)),
+            start_level: Mutex::new(Some(StartLevel::Settled(0.7))),
         };
         shared.wake.page.close(100);
         *lock(&shared.wake.volume) = Some(0.12);

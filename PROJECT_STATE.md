@@ -1,7 +1,52 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-20.
+Last updated: 2026-12-23.
+
+## Published 3.1.53 (2026-12-22 23:48 UTC)
+
+Tag v3.1.53 at 8153bb6. A patch release for the
+[TIDAL silent start](#tidal-silent-start-2026-12-22) at 36f195c. No audit increment. It also ships what main got after 3.1.52
+(#52, #55 and #97). PR #95 and PR #98 are not in it.
+
+- Read from `git diff v3.1.52` over apps/native and crates. The shipped
+  program gets the reworked update code (one change at a time, and the
+  new copy starts in its own folder) and one visible change: with Orca
+  installed for the account, a portable copy no longer takes over the
+  `orca` link scheme. The install, update and uninstall calls of #52 are
+  in the program, and nothing in the native interface calls them for
+  the installed copy. The new Friends and Settings pages are in the web
+  shell only. The changes under crates/interface are tests.
+- The upgrade step of the release workflow installs signed 3.1.52 first.
+- On the 3.1.53 native debug build, `scripts/probes/keyboard.py OUT --host`
+  passed. `net-surface.ps1 -Root orca-native -Seconds 48` saw Orca in 755
+  of 1061 readings, no TCP listener, 12 outgoing rows, 16 UDP bindings
+  and 14 brief sockets.
+- The pre-commit run at 8de0ac7 passed 1379 Rust tests with 40 ignored
+  and 379 desktop tests with one expected failure. The tree of 8153bb6
+  is the same. CI on main passed before the tag.
+- Passed live. [Run 51197966036](https://github.com/watchthelight/Orca/actions/runs/51197966036)
+  built and signed the native app. Windows startup, installation,
+  uninstall and upgrade from signed 3.1.52 passed. The opening window
+  still extended past the right and bottom edges in the screenshot
+  of the 1024 by 768 desktop. No local test VM was available, and the
+  owner accepted the upgrade on GitHub's machine in its place.
+- The draft notes matched docs/releases/v3.1.53.md. All three SHA-256
+  sums matched the downloads. Authenticode showed a valid timestamped
+  signature from the same publisher as 3.1.52. File and product
+  versions were 3.1.53. The update example verified the signature and
+  embedded-scripts.mjs checked 20 scripts. `gh attestation verify`
+  matched the program, update list and notices to the release
+  workflow, tag and commit. The digests, notes and tag were the same
+  right before publication, and the public files equal the draft.
+- Passed live. The public update check from 3.1.52 offered 3.1.53.
+  `update fetch 3.1.52 target/update-from3152-a` verified 40141584
+  bytes and placed the file in a scratch folder. sha256sum matched it
+  to the draft. Asked as 3.1.53, it found nothing newer. No website or
+  service deployment.
+- Not tested. The TIDAL fix with TIDAL itself: the owner released it
+  without that run. An update started from inside a 3.1.53 program,
+  which needs a later release to find.
 
 ## Published 3.1.52 (2026-12-21 00:40 UTC)
 
@@ -28,6 +73,32 @@ or warnings. scripts/checks/protocol_fixtures.py checked 216 files.
   `update fetch 3.1.51 target/audit52/update` verified 40149264 bytes
   and placed the file in a scratch folder. Get-FileHash matched it to
   the draft. No website or service deployment.
+
+## Web player skips (2026-12-23)
+
+A Pod could skip a song by itself while a member played from YouTube
+Music. Fixed in crates/players/src/win/web.rs, which Apple Music and
+SoundCloud share. Keep 3.1.82 open for a live run. No audit increment.
+
+- The report of 2026-12-22 named a host on YouTube in Chrome. Orca's
+  logs name neither skips nor track details, so they cannot confirm it.
+  On that day the log at hand was a guest's, with Spotify.
+- Orca tells tracks apart by title, artists and length. Any change of
+  those for 700 ms counts as the member's own choice of another song.
+  The YouTube Music script, run in Node against a stand-in page, gave the
+  channel's name as the artist until the media session was filled, then
+  the artist's name, under one track id. A length that moved by 21 ms was
+  passed on too.
+- A loaded track now keeps the details it landed with for as long as the
+  page shows its id. Another id is still another track. An
+  advertisement still shows no track.
+- Passed simulation. `cargo test --locked -p orca-players --lib win::web`
+  changes the artists, album, length and title under one id, shows a
+  new id, and loads the next track. With the rule taken out, three of
+  its 11 tests failed. `another_track_in_the_player_skips_the_pod` in
+  crates/session/tests/follow.rs still passes.
+- Not tested live. Not covered: a page that changes the id itself during
+  a song, and Qobuz, whose own watcher in qobuz.rs has no such rule.
 
 ## YouTube Music retest (2026-12-20)
 
@@ -86,6 +157,35 @@ live restart, exact playback, seek and volume check. No audit increment.
   tidal_restart tidal_seek admission_switch the_host_hands` passed
   31 catalog, nine player and three engine tests. The pre-commit
   run passed 1365 Rust tests with 39 ignored.
+
+## TIDAL silent start (2026-12-22)
+
+The first track after TIDAL was started could play almost silent for
+about ten seconds. Fixed in crates/players/src/win/player.rs. Keep
+3.1.77 open for a live run of the fix. No audit increment.
+
+- Seen live once on 2026-12-22 with Orca 3.1.52. TIDAL's own level was
+  0.09 and its mixer level 0.000 when the load ended. Orca took 0.000
+  as the level to keep and wrote it back three times: twice over 1.000
+  and once over the right 0.090.
+- Orca's logs since 2026-12-13 hold 76 TIDAL loads with a settled
+  level. One settled at 0.000 with an own level above 0, and all three
+  lines with "put back to 0.000" belong to it. In 25 others both levels
+  were 0, which is a listener at 0.
+- A mixer log with a look every 15 ms covered four starts of TIDAL. In
+  all four the session of TIDALPlayer.exe stood at 0.000 until the first
+  track, then went to 1.000. In three the load ended after that. In the
+  fourth it ended 31 ms before. Orca had written no level by then. Why
+  TIDAL's session begins at 0 is not known.
+- When the mixer reads 0 and TIDAL's own level is above 0, both watches
+  now keep the own level. They only ever lower the mixer. With both at
+  0, or an own level that cannot be read, 0 stays. A level chosen in
+  Orca is not replaced.
+- Passed simulation. `cargo test --locked -p orca-players --lib
+  win::player::tests` runs both watches against a player that writes its
+  mixer the way the log shows. With the old rule put back, the tests for
+  mixer 0 with own 0.09 and for the jump to 1.000 failed.
+- Not tested live with the fix. It shipped in 3.1.53.
 
 ## Pod admission switch (2026-12-20)
 
