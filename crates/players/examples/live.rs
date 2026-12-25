@@ -17,6 +17,7 @@
 //! live press <provider>                own volume to 0 first, then play, seek, pause, seek back
 //! live load <provider> <id> <steps> <start_ms> [--title T] [--artist A] [--duration MS] [--runs N]
 //!                                       [--volume L]  choose a level first, as the app does
+//!                                       [--stay S]  for a page player: watch on for S seconds
 //! live playwatch <provider> [seconds]     play, count the publications, pause
 //! live levels <provider> <seconds> <id>...  for each track: load, play, and print with the time
 //!                                       of day the state and the player's own level every 50 ms,
@@ -587,6 +588,11 @@ async fn page_player(
                 println!("{} load {run} -> {result:?}", clock());
                 sleep(Duration::from_millis(400)).await;
                 println!("{} after {:?}", clock(), player.observe());
+            }
+            // What a load that gave up leaves behind is seen to while the player is watched.
+            if let Some(seconds) = flag(args, "--stay") {
+                sleep(Duration::from_secs(seconds.parse()?)).await;
+                println!("{} at the end {:?}", clock(), player.observe());
             }
         }
         other => return Err(format!("{other:?} is not a command for this player").into()),

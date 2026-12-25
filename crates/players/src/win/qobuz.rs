@@ -24,8 +24,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -53,6 +53,9 @@ const CONFIRM: Duration = Duration::from_secs(2);
 /// way to its sound engine. The app's record of its position was 10 ms behind a seek on the
 /// development machine on 2026-12-15, and a question took about 5.
 const SEEK_TAKES_MS: u32 = 20;
+/// How long a load that ended without an answer is watched for its track. The app was seen to
+/// start a track two seconds after Orca had given up on it (2026-12-21).
+const LATE: Duration = Duration::from_secs(30);
 
 /// Where and when to send a seek so that a playing track is at `position_ms` now: the next
 /// whole second the track can be sent to in time, and how long to wait before sending it.
@@ -101,6 +104,90 @@ impl Drop for Quiet {
     }
 }
 
+/// The watch over a load that ended without an answer, while there is one.
+type LateWatch = Arc<Mutex<Option<JoinHandle<()>>>>;
+
+/// A load under way, with the mute it holds. One that is dropped before [`Loading::over`] gave
+/// up or was called off, and the app may still start its track: the mute stays, and the track
+/// is watched for ([`catch_late`]).
+struct Loading {
+    quiet: Option<Quiet>,
+    wanted: String,
+    late: LateWatch,
+}
+
+impl Loading {
+    /// Mutes the sessions the app opened since.
+    fn again(&mut self) {
+        if let Some(quiet) = &mut self.quiet {
+            quiet.again();
+        }
+    }
+
+    /// The app has answered: nothing comes late, and the mute ends.
+    fn over(mut self) {
+        self.quiet = None;
+    }
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        let Some(quiet) = self.quiet.take() else { return };
+        // Without a runtime the program is ending, and the mute ends with it.
+        let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+        let watch = runtime.spawn(catch_late(quiet, std::mem::take(&mut self.wanted)));
+        let mut slot = self.late.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(older) = slot.replace(watch) {
+            older.abort();
+        }
+    }
+}
+
+/// What the page shows while a late track is watched for.
+#[derive(Debug, PartialEq, Eq)]
+enum Late {
+    /// Nothing to do yet.
+    Wait,
+    /// The track came and starts, or plays: pause it.
+    Pause,
+    /// The track is there and paused after Orca paused it.
+    Held,
+    /// Something else plays, which the listener wants to hear.
+    Other,
+}
+
+fn late_step(seen: &Seen, wanted: &str, pressed: bool) -> Late {
+    let came = seen.id.as_deref() == Some(wanted);
+    match seen.state {
+        PlayerState::Playing if !came => Late::Other,
+        PlayerState::Playing | PlayerState::Loading if came => Late::Pause,
+        PlayerState::Paused if came && pressed => Late::Held,
+        _ => Late::Wait,
+    }
+}
+
+/// Pauses the track of a load nobody waits for any more, if the app starts it after all, and
+/// keeps the app muted until then.
+async fn catch_late(mut quiet: Quiet, wanted: String) {
+    let deadline = Instant::now() + LATE;
+    let mut pressed = false;
+    while Instant::now() < deadline {
+        if let Ok(answer) = attach::page_state(PROVIDER).await {
+            match late_step(&read(PROVIDER, &answer), &wanted, pressed) {
+                Late::Wait => {}
+                // A pause given while the track loads is not always kept: asked again until
+                // the page shows it.
+                Late::Pause => {
+                    quiet.again();
+                    pressed |= attach::control(PROVIDER, Control::Pause).await.is_ok();
+                }
+                Late::Held | Late::Other => return,
+            }
+        }
+        sleep(Duration::from_millis(100)).await;
+    }
+}
+
 /// The Qobuz desktop app, through its page.
 pub struct QobuzPlayer {
     tx: Arc<watch::Sender<Observation>>,
@@ -111,6 +198,7 @@ pub struct QobuzPlayer {
     notes: Option<PathBuf>,
     /// Counts the listener's mutes, so that an older watch ends when a newer one starts.
     mute_turn: Arc<AtomicU64>,
+    late: LateWatch,
 }
 
 impl std::fmt::Debug for QobuzPlayer {
@@ -122,6 +210,9 @@ impl std::fmt::Debug for QobuzPlayer {
 impl Drop for QobuzPlayer {
     fn drop(&mut self) {
         self.looking.abort();
+        if let Some(watch) = self.late.lock().unwrap_or_else(PoisonError::into_inner).take() {
+            watch.abort();
+        }
     }
 }
 
@@ -134,7 +225,25 @@ impl QobuzPlayer {
         let tx = Arc::new(tx);
         let sought = Arc::new(Sought::default());
         let looking = tokio::spawn(look(Arc::clone(&tx), Arc::clone(&sought)));
-        Self { tx, rx, looking, sought, notes, mute_turn: Arc::new(AtomicU64::new(0)) }
+        Self {
+            tx,
+            rx,
+            looking,
+            sought,
+            notes,
+            mute_turn: Arc::new(AtomicU64::new(0)),
+            late: LateWatch::default(),
+        }
+    }
+
+    /// Ends the watch over an earlier load. Its mute is off when this returns, so that the
+    /// next one does not take it for the listener's.
+    async fn end_late(&self) {
+        let watch = self.late.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(watch) = watch {
+            watch.abort();
+            let _ = watch.await;
+        }
     }
 
     /// Waits until the page shows what `test` wants, at most `patience`.
@@ -227,15 +336,23 @@ impl Player for QobuzPlayer {
             return Err(LoadError::Unavailable(format!("{:?} is not a track id", request.id)));
         }
         // The app starts the track it is given and is paused a moment later: muted from before
-        // the request until it is seen paused.
-        let mut quiet = Quiet::begin(self.notes.clone());
+        // the request until it is seen paused. Without an answer in time the mute goes on, and
+        // the track is watched for.
+        self.end_late().await;
+        let mut loading = Loading {
+            quiet: Some(Quiet::begin(self.notes.clone())),
+            wanted: request.id.clone(),
+            late: Arc::clone(&self.late),
+        };
         match attach::load(PROVIDER, &request.id, request.start_ms).await {
             Ok(_) => {}
             Err(AttachError::Closed | AttachError::Wrong(_)) => {
+                loading.over();
                 return Err(LoadError::Player("Qobuz is not open with its port".into()));
             }
             Err(AttachError::Timeout) => return Err(LoadError::Timeout),
             Err(AttachError::Refused(why)) if why.contains("cannot play") => {
+                loading.over();
                 return Err(LoadError::Unavailable(why));
             }
             Err(AttachError::Refused(why)) if why.contains("did not answer in time") => {
@@ -243,7 +360,7 @@ impl Player for QobuzPlayer {
             }
             Err(error) => return Err(LoadError::Player(error.to_string())),
         }
-        quiet.again();
+        loading.again();
         let wanted = request.id.clone();
         let seen = self
             .shown(CONFIRM, |seen| {
@@ -257,10 +374,10 @@ impl Player for QobuzPlayer {
             let _ = attach::control(PROVIDER, Control::Pause).await;
             let _ = self.shown(CONFIRM, |seen| seen.state == PlayerState::Paused).await;
         }
+        loading.over();
         if let Verdict::Mismatch(why) = verdict {
             return Err(LoadError::Mismatch(why));
         }
-        drop(quiet);
         Ok(Loaded {
             took: started.elapsed(),
             track,
@@ -271,6 +388,7 @@ impl Player for QobuzPlayer {
     }
 
     async fn play(&self) -> Result<(), CommandError> {
+        self.end_late().await;
         attach::control(PROVIDER, Control::Play).await.map(|_| ()).map_err(refused)
     }
 
@@ -321,6 +439,7 @@ impl Player for QobuzPlayer {
     /// Mutes or unmutes the app in the Windows mixer, on this computer only. The mute is held
     /// on every session the app opens while it lasts.
     async fn set_muted(&self, muted: bool) -> Result<(), CommandError> {
+        self.end_late().await;
         let turn = self.mute_turn.fetch_add(1, Ordering::Relaxed) + 1;
         raw::hold_mute(PROGRAM, muted);
         if let Err(error) = raw::set_mute(PROGRAM, muted) {
@@ -374,6 +493,22 @@ mod tests {
         assert_eq!(seen.state, PlayerState::Loading);
         assert_eq!(seen.id.as_deref(), Some("124039560"));
         assert!(seen.track.is_none());
+    }
+
+    #[test]
+    fn a_track_that_comes_after_its_load_gave_up_is_paused() {
+        let seen = |state: &str, id: &str| {
+            read(PROVIDER, &json!({ "ok": true, "state": state, "id": id, "title": "Sweden" }))
+        };
+        // The track before it is still there, paused: the late one may still come.
+        assert_eq!(late_step(&seen("paused", "1"), "2", false), Late::Wait);
+        assert_eq!(late_step(&seen("buffering", "2"), "2", false), Late::Pause);
+        assert_eq!(late_step(&seen("playing", "2"), "2", true), Late::Pause);
+        assert_eq!(late_step(&seen("paused", "2"), "2", true), Late::Held);
+        // The same track asked for again, held from before: not the late one yet.
+        assert_eq!(late_step(&seen("paused", "2"), "2", false), Late::Wait);
+        // The listener plays something else: heard, and left alone.
+        assert_eq!(late_step(&seen("playing", "1"), "2", false), Late::Other);
     }
 
     #[test]
