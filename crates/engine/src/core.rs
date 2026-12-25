@@ -65,6 +65,8 @@ pub(crate) struct Facts<'a> {
     pub(crate) chat: Vec<orca_session::ChatLine>,
     /// Whose player plays an advertisement now (minor 6).
     pub(crate) adverts: Vec<ParticipantId>,
+    /// Whether the track can start without the side whose advertisement it waits for (host).
+    pub(crate) can_start_without: bool,
     /// Whether this side can ask who has a track (minor 7), and what its question came to.
     pub(crate) can_ask: bool,
     /// Whether this side can ask for the queue to be balanced (minor 9).
@@ -116,8 +118,10 @@ pub(crate) struct Core {
     pub(crate) tuning: Tuning,
     /// What the Pod was last told that this side's player can do.
     pub(crate) told_caps: Vec<Capability>,
-    /// What the Pod was last told about an advertisement on this side's player.
-    pub(crate) told_advert: bool,
+    /// Whether this side's player plays an advertisement, and what the Pod was last told of it.
+    /// Nothing, after a way into a Pod or with another host.
+    pub(crate) advert: bool,
+    pub(crate) told_advert: Option<bool>,
     player: Arc<dyn Player>,
     deck: Deck,
     sink: Sink,
@@ -202,7 +206,8 @@ impl Core {
             tuning,
             // The profile went to the Pod as it is: in the host's configuration or in `hello`.
             told_caps: profile.caps.clone(),
-            told_advert: false,
+            advert: false,
+            told_advert: None,
             profile,
             observation: player.observe(),
             muted: player.muted(),
@@ -232,6 +237,7 @@ impl Core {
     /// what it publishes stay.
     pub(crate) fn become_role(&mut self, role: Role) {
         self.role = role;
+        self.told_advert = None;
         self.library.set_paced(role == Role::Guest);
     }
 
@@ -451,6 +457,7 @@ impl Core {
             chat_on: facts.chat_on,
             chat: facts.chat,
             adverts: facts.adverts,
+            can_start_without: facts.can_start_without,
             can_ask: facts.can_ask,
             can_balance: facts.can_balance,
             voice_delay_ms: facts.voice_delay_ms,

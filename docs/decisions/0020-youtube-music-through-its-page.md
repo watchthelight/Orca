@@ -78,17 +78,34 @@ Links: `music.youtube.com/watch?v=`, `www.youtube.com/watch?v=`, `m.youtube.com/
 Without Premium, YouTube Music plays one or two advertisements in front of many tracks. Orca
 does not skip, shorten or mute them: they are the page's, and are heard as the page means them.
 
-- The load waits for them, up to 70 s, and holds the track paused behind them.
+- The load waits for them, up to five and a half minutes, and holds the track paused behind
+  them. Until 3.1.53 it was 70 s, and the side gave the load up after 30 s all the same. One
+  advertisement of 190 s was seen on 2026-12-25.
 - The side whose player plays one says so to the Pod (protocol minor 6, `Action::Advert`), and
   the host tells everyone (`Event::Advert`).
-- The host waits up to a minute more than its usual 15 s for a side whose advertisement plays,
-  so the Pod starts together.
+- The host waits up to five minutes more than its usual 15 s for a side whose advertisement
+  plays, so the Pod starts together. When it is over, that side has its usual time again to
+  load the track. The host can press "Start anyway" beside the line about the advertisement:
+  the track starts for those who hold it, and the other side joins where the Pod is.
 - Every screen shows it: "Playing an ad" under that person's name, and "Waiting for an ad to
   finish for Sam." beside End Pod.
 
 A guest tells only a host of minor 6 (Orca 2.2); an older host would call the word invalid. A
 side older than 2.2 reads a YouTube Music track's service as "Another player" and finds the
 track by its text.
+
+## Mute and volume
+
+Until 3.1.53 Orca's mute pressed the page's own. The browser pauses a page that is muted and
+hidden, so a host who was muted with the window minimized never got going (measured
+2026-12-25). Orca's mute is now the page's player at level 0. The browser keeps such a page
+playing, and the slider stays where the listener had it. The page keeps two marks of Orca's for
+this, one for the mute and one for a load under way, as variables that go with the page. A mute
+the listener presses in the page stays the page's, and pauses it when the window is minimized.
+
+The volume Orca shows is the page's slider. Until 3.1.53 it read the level of the player
+behind it, which is another number (9 for a slider at 31), so a volume that was read and written
+back came out quieter. A page whose layout has no slider is read by the level of its player.
 
 ## Measured
 
@@ -100,5 +117,6 @@ error (58 readings, 80 to 81 ms), with no correction; a skip took 1.3 s; pause a
 docs/evidence/e2e/youtube-music.md has the numbers.
 
 Not tested: a Pod between YouTube Music and Spotify or TIDAL on real players (matching across
-services by text, which the resolver does for every pair), a signed-in Premium window, Chrome
-instead of Edge, and Windows 10.
+services by text, which the resolver does for every pair), Chrome instead of Edge, and
+Windows 10. A signed-in Premium window hosted a Pod with a simulated guest on 2026-12-25
+(PROJECT_STATE.md, "YouTube Music live run").

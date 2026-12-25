@@ -832,6 +832,8 @@ impl GuestSession {
                     you: welcome.you,
                 });
                 self.phase = Phase::Syncing { until: now.saturating_add(micros(HELLO_MS)) };
+                // The host says again whose player plays an advertisement.
+                self.adverts.clear();
                 Vec::new()
             }
             (Phase::Syncing { .. } | Phase::Joined, HostMessage::Snapshot(snapshot)) => {

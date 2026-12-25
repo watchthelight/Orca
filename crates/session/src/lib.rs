@@ -34,11 +34,11 @@ pub use guest::{
 };
 pub use handover::OFFER_MS;
 pub use host::{
-    ANSWER_MS, END_GUARD_MS, GRACE_MS, HostConfig, HostOutput, HostSession, Key, Knock, PREPARE_MS,
-    PREVIOUS_RESTART_MS, Proven, To, Verdict,
+    ADVERT_MS, ANSWER_MS, END_GUARD_MS, GRACE_MS, HostConfig, HostOutput, HostSession, Key, Knock,
+    PREPARE_MS, PREVIOUS_RESTART_MS, Proven, To, Verdict,
 };
 pub use ops::{INTENT_BURST, INTENTS_PER_SECOND, REMEMBERED_OPS};
 pub use side::{
-    Answer, COMMAND_LIMIT_US, Door, GuestEffect, GuestSide, HostEffect, HostSide, LOAD_LIMIT_US,
-    Observed, Order, STATUS_EVERY_US, TrackMark,
+    ADVERT_LIMIT_US, Answer, COMMAND_LIMIT_US, Door, GuestEffect, GuestSide, HostEffect, HostSide,
+    LOAD_LIMIT_US, Observed, Order, STATUS_EVERY_US, TrackMark,
 };

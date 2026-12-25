@@ -343,6 +343,8 @@ pub struct PodState {
     pub chat: Vec<orca_session::ChatLine>,
     /// Whose player plays an advertisement now, which the Pod waits for (minor 6).
     pub adverts: Vec<ParticipantId>,
+    /// Host: `play` starts the track now, without the side whose advertisement it waits for.
+    pub can_start_without: bool,
     /// Whether this side can ask who has a track before it is queued (Orca 2.5): the host, or
     /// a guest of a host that speaks minor 7.
     pub can_ask: bool,
@@ -420,6 +422,7 @@ impl PodView {
                 chat_on: false,
                 chat: Vec::new(),
                 adverts: Vec::new(),
+                can_start_without: false,
                 can_ask: false,
                 can_balance: false,
                 voices: None,

@@ -1391,3 +1391,9 @@ Review and simulation of the sync path after an evening with 24 corrections in o
 faults, the fixes and the numbers before and after are in PROJECT_STATE.md under "Correction
 storms". Ran `cargo test -p orca-sync -p orca-session -p orca-players -p orca-engine` and the
 stress run with 24 seeds. No player was started, loaded or moved. Status: Passed simulation.
+
+## 2026-12-25: YouTube Music as a real host
+
+Live runs on the owner's word, silent and minimized, with a simulated guest. What passed, the
+three faults they showed and the fixes are in PROJECT_STATE.md under "YouTube Music live run".
+Status: Passed live for the runs named there, Passed simulation for the rest.

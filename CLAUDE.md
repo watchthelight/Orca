@@ -65,7 +65,7 @@ records in the same workflow. Keep the linked GitHub issues current.
     player's own play, pause, seek and volume controls
     (docs/decisions/0011-the-players-own-controls.md).
   - YouTube Music: its page in a Microsoft Edge app window of Orca's, with its own profile. Its
-    mute is the page's. Restart closes only the player's tab, through its own port, and Apple
+    mute is the page's player at level 0. Restart closes only the player's tab, through its own port, and Apple
     Music and SoundCloud restart the same way. Orca never goes through the mixer or by the name
     `msedge.exe`, which the owner's own Edge shares
     (docs/decisions/0020-youtube-music-through-its-page.md).

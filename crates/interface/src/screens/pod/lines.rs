@@ -82,6 +82,11 @@ pub fn ad_wait(names: &[String], yours: bool) -> String {
     }
 }
 
+/// Beside that line, for the host: the track starts for those who have it.
+pub const START_WITHOUT: &str = "Start anyway";
+pub const START_WITHOUT_TIP: &str =
+    "Starts for everyone who is ready. The others join after their ad.";
+
 /// How an offer of the Pod came out, said once (strings/pod.ts, offerPast). `yours` is whether
 /// the Pod was offered to this side, `hosting` whether this side hosts.
 pub fn offer_past(outcome: &str, name: &str, yours: bool, hosting: bool) -> Option<String> {

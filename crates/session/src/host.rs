@@ -33,8 +33,10 @@ pub const ANSWER_MS: u32 = 60_000;
 /// How long a side may take to report that it holds a new item, in milliseconds.
 pub const PREPARE_MS: u32 = 15_000;
 /// How much longer an item waits for a side whose player plays an advertisement in front of it
-/// (YouTube Music without Premium). Two advertisements run up to about a minute.
-pub const ADVERT_MS: u32 = 60_000;
+/// (YouTube Music without Premium). One of 190 seconds was seen on 2026-12-25, and an
+/// advertisement that stands still must not hold the Pod for ever. The host can start without
+/// that side before the time is up (`Action::Play`).
+pub const ADVERT_MS: u32 = 300_000;
 
 /// Going back within this much of an item's start returns to the item before it. Later than
 /// that, the item starts again. In milliseconds.
@@ -230,6 +232,8 @@ pub struct HostSession {
     failure: PerPeer<Option<LoadFailure>>,
     /// While an item is being prepared: when the host stops waiting for reports.
     prepare_until: Option<HostMicros>,
+    /// The latest that wait can end when an advertisement makes it longer.
+    advert_until: HostMicros,
     /// Whose player plays an advertisement now, as each side said.
     adverts: PerPeer<bool>,
     /// The questions about tracks that are not queued yet, and their answers (minor 7).
@@ -280,6 +284,7 @@ impl HostSession {
             readiness: PerPeer::both(Readiness::Waiting),
             failure: PerPeer::both(None),
             prepare_until: None,
+            advert_until: 0,
             adverts: PerPeer::both(false),
             asks: crate::Asks::default(),
             offer: None,
@@ -610,7 +615,7 @@ impl HostSession {
         session.grace_ms = estate.grace_ms;
         if session.timeline.state == PlayState::Preparing {
             // The wait for the sides' reports starts over with the new host.
-            session.prepare_until = Some(now.saturating_add(micros(session.prepare_ms)));
+            session.wait_for_players(now);
         }
         session
     }
@@ -728,6 +733,12 @@ impl HostSession {
         *self.readiness.get_mut(who) = Readiness::Waiting;
         *self.failure.get_mut(who) = None;
         let mut out = Vec::new();
+        // An advertisement that began or ended while a guest was away was not heard of here. The
+        // guest says again how it is.
+        if std::mem::take(self.adverts.get_mut(who)) {
+            self.emit(now, Some(who), None, Event::Advert { who, on: false }, &mut out);
+            self.usual_time_from_here(now, who);
+        }
         let participant =
             Participant { id: who, profile: hello.profile.clone(), presence: Presence::Here };
         self.emit(now, None, None, Event::Participant { participant, change }, &mut out);
@@ -748,6 +759,10 @@ impl HostSession {
             }),
         ));
         out.push(HostOutput::Send(to, HostMessage::Snapshot(Box::new(self.snapshot()))));
+        // The snapshot has no word for the advertisements that play now.
+        for other in self.adverts() {
+            self.emit(now, Some(other), None, Event::Advert { who: other, on: true }, &mut out);
+        }
         if !self.voices.seats.is_empty() {
             self.send_voices(who, &mut out);
         }
@@ -1265,6 +1280,9 @@ impl HostSession {
                 }
                 *self.adverts.get_mut(by) = on;
                 self.emit(now, Some(by), op, Event::Advert { who: by, on }, out);
+                if !on {
+                    self.usual_time_from_here(now, by);
+                }
                 // The wait for the item may be longer, or over, now.
                 if self.timeline.state == PlayState::Preparing {
                     self.settle(now, out);
@@ -1358,7 +1376,14 @@ impl HostSession {
                         self.retime(now, timeline, TimelineCause::Play, cause, op, out);
                         Ok(Outcome::Applied)
                     }
-                    // A prepared item starts by itself once the players hold it.
+                    // A prepared item starts by itself once the players hold it. Only behind
+                    // an advertisement is starting without that side something to ask for.
+                    PlayState::Preparing if self.may_start_without() => {
+                        self.prepare_until = Some(now);
+                        self.advert_until = now;
+                        self.settle(now, out);
+                        Ok(Outcome::Applied)
+                    }
                     PlayState::Preparing | PlayState::Playing => Ok(Outcome::Noop),
                 }
             }
@@ -1492,15 +1517,44 @@ impl HostSession {
         Some(self.timeline.at.saturating_add(micros(left_ms)))
     }
 
-    /// When the host stops waiting for reports on the item being prepared: later by
-    /// [`ADVERT_MS`] while a side it waits for plays an advertisement.
+    /// The sides an item may have to wait for get the usual time from now.
+    fn wait_for_players(&mut self, now: HostMicros) {
+        let until = now.saturating_add(micros(self.prepare_ms));
+        self.prepare_until = Some(until);
+        self.advert_until = until.saturating_add(micros(ADVERT_MS));
+    }
+
+    /// The player of `who` loads the item only now that its advertisement is over, so it has
+    /// the usual time from here.
+    fn usual_time_from_here(&mut self, now: u64, who: ParticipantId) {
+        if *self.readiness.get(who) == Readiness::Waiting
+            && let Some(until) = self.prepare_until
+        {
+            let from_here = now.saturating_add(micros(self.prepare_ms));
+            self.prepare_until = Some(until.max(from_here.min(self.advert_until)));
+        }
+    }
+
+    /// Whether the item being prepared waits for a side whose player plays an advertisement.
+    fn waits_for_advert(&self) -> bool {
+        self.needed()
+            .into_iter()
+            .any(|who| *self.adverts.get(who) && *self.readiness.get(who) == Readiness::Waiting)
+    }
+
+    /// Whether the item could start now for the sides that hold it, without the one whose
+    /// player plays an advertisement.
+    pub fn may_start_without(&self) -> bool {
+        self.timeline.state == PlayState::Preparing
+            && self.waits_for_advert()
+            && self.needed().into_iter().any(|who| *self.readiness.get(who) == Readiness::Ready)
+    }
+
+    /// When the host stops waiting for reports on the item being prepared: later, up to
+    /// [`ADVERT_MS`], while a side it waits for plays an advertisement.
     fn prepare_deadline(&self) -> Option<HostMicros> {
         let until = self.prepare_until?;
-        let advert = self
-            .needed()
-            .into_iter()
-            .any(|who| *self.adverts.get(who) && *self.readiness.get(who) == Readiness::Waiting);
-        Some(if advert { until.saturating_add(micros(ADVERT_MS)) } else { until })
+        Some(if self.waits_for_advert() { self.advert_until.max(until) } else { until })
     }
 
     /// The open questions about tracks that are not queued yet, and their answers.
@@ -1670,7 +1724,10 @@ impl HostSession {
         self.readiness = PerPeer::both(Readiness::Waiting);
         self.failure = PerPeer::both(None);
         self.held = false;
-        self.prepare_until = timeline.item.map(|_| now.saturating_add(micros(self.prepare_ms)));
+        self.prepare_until = None;
+        if timeline.item.is_some() {
+            self.wait_for_players(now);
+        }
         if reason != TransitionReason::Unplayable {
             self.unplayable.clear();
         }

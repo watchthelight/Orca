@@ -3,6 +3,77 @@
 
 Last updated: 2026-12-25.
 
+## Release 3.1.54 (prepared 2026-12-25)
+
+A patch release for the [web player skips](#web-player-skips-2026-12-23)
+(#102), the [correction storms](#correction-storms-2026-12-25) (#103),
+the [YouTube Music faults](#youtube-music-live-run-2026-12-25) below and
+the late Qobuz load (#98). No audit increment. PR #95 is not in it.
+
+- The upgrade step of the release workflow installs signed 3.1.53 first.
+- The pre-commit run at 1054b60, with these version numbers in the
+  tree, passed 1417 Rust tests with 40 ignored and 379 desktop tests
+  with one expected failure.
+- On the 3.1.54 native debug build, on a desktop that is not shown, with
+  the simulated player, at Home: `net-surface.ps1 -Root orca-native
+  -Seconds 40` saw Orca in 845 of 845 readings, no TCP listener, 6
+  outgoing rows and no UDP binding. No Pod was open.
+- Not tested. `scripts/probes/keyboard.py`: it needs the screen, which
+  was in use. Two computers, and the fixes in a signed program.
+
+## YouTube Music live run (2026-12-25)
+
+On the owner's word: the YouTube Music page itself hosts a Pod, the
+guest is a simulated player in the same program, the window is
+minimized and the browser has its sound off (`--mute-audio`). Windows 11
+build 26200, Edge 159, real attach scripts. The harness is not in the
+repository. Keep 3.1.82 open. No audit increment.
+
+- Passed live, at 131753a, signed in with Premium: three whole songs of
+  126, 156 and 214 s with a pause and two seeks, 487 s. No skip. Two
+  corrections by the host, of 456 and 222 ms just after a first start,
+  none by the guest. Otherwise about 46 ms off.
+- No page changed a song's artist or length under one id in that run, so
+  the cause of the skips (#102) was not met live. It stays Passed
+  simulation.
+
+Three faults came out of it, fixed here:
+
+- A YouTube Music host muted from Orca, with its window minimized, was
+  paused by the browser 0.1 s after every start. Orca's mute is now the
+  player at level 0. Passed live: the same Pod, muted and minimized,
+  52 s, no correction, 41 ms off at most.
+- A volume read from the page and written back came out quieter: 31 read
+  as 9. Now 9, 31, 50 and 0 percent each read back as written, also
+  while muted. Passed live on the signed-in page and on a signed-out one
+  whose layout has no volume slider. Closed while muted, the signed-in
+  page came back with its own volume.
+- A song behind a long advertisement was given up after 30 s, tried once
+  more, and the Pod started without that side about 65 s after the song
+  was due. The advertisement seen took up to 190 s. The Pod now waits up
+  to five minutes, and the host can start anyway. Passed live, signed
+  out: behind 39 s of advertisement both sides started together. The
+  host skipped a song during its advertisement and both sides held the
+  next one 3 s later. The longer ones, a second one in a row, one that
+  stands still and "Start anyway" are Passed simulation
+  (`cargo test -p orca-session --test pod`).
+
+A guest who joins or comes back during an advertisement, and a new host,
+are told of it again (Passed simulation, `cargo test -p orca-engine
+--test pod an_advertisement`).
+
+In one more run the page did not answer for about 30 s, most of its
+memory was paged out, and the Pod started without it. The next run did
+not show it. The cause is not known.
+
+While this computer compiled, the YouTube Music page fell behind by
+100 to 350 ms now and then and was corrected. With nothing compiling it
+slipped once, by 72 ms, in the 40 s watched signed out, and not at all in
+the 52 s above.
+
+Not tested: a page muted by its own button and minimized (the browser
+pauses it), a signed-out page closed while muted, Chrome, two computers.
+
 ## Correction storms (2026-12-25)
 
 The owner counted 24 corrections in one evening's Pod. Fixed in

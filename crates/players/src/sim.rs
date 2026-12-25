@@ -70,6 +70,7 @@ struct State {
     volume: f32,
     /// The listener's mute on this computer. Playback goes on under it.
     muted: bool,
+    advert: bool,
     load_failure: Option<LoadError>,
     reject: bool,
     absent: bool,
@@ -174,6 +175,7 @@ impl SimPlayer {
             rng: config.seed.max(1),
             volume: config.volume,
             muted: false,
+            advert: false,
             load_failure: None,
             reject: false,
             absent: false,
@@ -202,6 +204,13 @@ impl SimPlayer {
         state.track = None;
         state.anchor_ms = 0.0;
         state.player = if absent { PlayerState::Absent } else { PlayerState::Idle };
+        self.shared.publish(&mut state);
+    }
+
+    /// An advertisement of the player's begins or ends.
+    pub fn set_advert(&self, advert: bool) {
+        let mut state = self.shared.lock();
+        state.advert = advert;
         self.shared.publish(&mut state);
     }
 
@@ -477,6 +486,10 @@ impl Player for SimPlayer {
 
     fn muted(&self) -> bool {
         self.shared.lock().muted
+    }
+
+    fn advert(&self) -> bool {
+        self.shared.lock().advert
     }
 
     async fn set_muted(&self, muted: bool) -> Result<(), CommandError> {

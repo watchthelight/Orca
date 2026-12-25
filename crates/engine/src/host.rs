@@ -276,6 +276,12 @@ impl Host {
             // The Pod is told what the player can do now. Nobody waits for the answer.
             let _ = self.act(now, Action::Profile { profile });
         }
+        let advert = self.core.advert;
+        if self.core.told_advert != Some(advert) {
+            self.core.told_advert = Some(advert);
+            self.side.set_advert(now, advert);
+            let _ = self.act(now, Action::Advert { on: advert });
+        }
         self.core.library.asked.follow(self.side.session().asks());
         self.offers();
         for _ in 0..SETTLE_ROUNDS {
@@ -332,6 +338,7 @@ impl Host {
             chat_on: true,
             chat: session.chat().to_vec(),
             adverts: session.adverts(),
+            can_start_without: over.is_none() && session.may_start_without(),
             can_ask: true,
             can_balance: true,
             voices: Some(session.voices().clone()),
@@ -376,12 +383,10 @@ impl Host {
         match event {
             Local::Saw { observation, seen, advert } => {
                 self.core.saw(observation);
+                self.core.advert = advert;
+                self.side.set_advert(now, advert);
                 let effects = self.side.saw(now, seen);
                 self.carry(now, effects);
-                if advert != self.core.told_advert {
-                    self.core.told_advert = advert;
-                    let _ = self.act(now, Action::Advert { on: advert });
-                }
             }
             Local::Done { id, answer } => {
                 let effects = self.side.done(now, id, answer);
