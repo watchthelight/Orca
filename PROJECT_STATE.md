@@ -1,7 +1,7 @@
 <!-- <wtl> project: orca | file: PROJECT_STATE.md | author: watchthelight </wtl> -->
 # Orca project state
 
-Last updated: 2026-12-22.
+Last updated: 2026-12-23.
 
 ## Release 3.1.53 prepared (2026-12-22)
 
@@ -50,6 +50,32 @@ or warnings. scripts/checks/protocol_fixtures.py checked 216 files.
   `update fetch 3.1.51 target/audit52/update` verified 40149264 bytes
   and placed the file in a scratch folder. Get-FileHash matched it to
   the draft. No website or service deployment.
+
+## Web player skips (2026-12-23)
+
+A Pod could skip a song by itself while a member played from YouTube
+Music. Fixed in crates/players/src/win/web.rs, which Apple Music and
+SoundCloud share. Keep 3.1.82 open for a live run. No audit increment.
+
+- The report of 2026-12-22 named a host on YouTube in Chrome. Orca's
+  logs name neither skips nor track details, so they cannot confirm it.
+  On that day the log at hand was a guest's, with Spotify.
+- Orca tells tracks apart by title, artists and length. Any change of
+  those for 700 ms counts as the member's own choice of another song.
+  The YouTube Music script, run in Node against a stand-in page, gave the
+  channel's name as the artist until the media session was filled, then
+  the artist's name, under one track id. A length that moved by 21 ms was
+  passed on too.
+- A loaded track now keeps the details it landed with for as long as the
+  page shows its id. Another id is still another track. An
+  advertisement still shows no track.
+- Passed simulation. `cargo test --locked -p orca-players --lib win::web`
+  changes the artists, album, length and title under one id, shows a
+  new id, and loads the next track. With the rule taken out, three of
+  its 11 tests failed. `another_track_in_the_player_skips_the_pod` in
+  crates/session/tests/follow.rs still passes.
+- Not tested live. Not covered: a page that changes the id itself during
+  a song, and Qobuz, whose own watcher in qobuz.rs has no such rule.
 
 ## YouTube Music retest (2026-12-20)
 
