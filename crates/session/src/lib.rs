@@ -40,5 +40,5 @@ pub use host::{
 pub use ops::{INTENT_BURST, INTENTS_PER_SECOND, REMEMBERED_OPS};
 pub use side::{
     Answer, COMMAND_LIMIT_US, Door, GuestEffect, GuestSide, HostEffect, HostSide, LOAD_LIMIT_US,
-    Observed, Order, STATUS_EVERY_US,
+    Observed, Order, STATUS_EVERY_US, TrackMark,
 };

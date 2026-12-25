@@ -351,9 +351,14 @@ impl WinMediaPlayer {
     /// the Windows mixer. A page that did not answer is not asked again until the next track
     /// load, so that a player without its port costs a press no time.
     async fn by_page(&self, what: attach::Control) -> Option<Option<f32>> {
+        self.press_page(what).await.ok()
+    }
+
+    /// The same, with what went wrong.
+    async fn press_page(&self, what: attach::Control) -> Result<Option<f32>, attach::AttachError> {
         let wake = &self.shared.wake;
         if wake.page.closed(now_ms()) {
-            return None;
+            return Err(attach::AttachError::Closed);
         }
         match attach::control(self.shared.provider, what).await {
             Ok(level) => {
@@ -361,109 +366,25 @@ impl WinMediaPlayer {
                 if what != attach::Control::Level {
                     wake.page_presses.fetch_add(1, Ordering::Relaxed);
                 }
-                Some(level)
+                Ok(level)
             }
             Err(attach::AttachError::Closed) => {
                 wake.page.close(now_ms());
-                None
+                Err(attach::AttachError::Closed)
             }
-            Err(_error) => {
+            Err(error) => {
                 // The page is there and could not do this one: it was slow, said no, or has no
                 // track. The next press asks it again.
                 #[cfg(debug_assertions)]
-                eprintln!("orca: {:?} page did not do {what:?}: {_error}", self.shared.provider);
-                None
+                eprintln!("orca: {:?} page did not do {what:?}: {error}", self.shared.provider);
+                Err(error)
             }
         }
     }
 
-    /// Seeks and reads the position back. A seek sent right after a track change can be accepted
-    /// and lost, so it is repeated a bounded number of times. Returns the position read back.
+    /// Seeks and reads the position back ([`seek_confirmed`]).
     async fn seek_confirmed(&self, session: &Session, target_ms: u32) -> Result<u32, CommandError> {
-        let config = &self.shared.config;
-        let wire_ms = seek_target(self.shared.provider, target_ms);
-        let mut rx = self.rx.clone();
-        {
-            let seen = rx.borrow_and_update();
-            if seen.state == PlayerState::Paused
-                && let Some(position) = seen.position
-                && position.ms.abs_diff(target_ms) <= 20
-                && target_ms != 0
-            {
-                // Already there. The player would not publish anything new.
-                return Ok(position.ms);
-            }
-        }
-        let mut last = CommandError::Timeout;
-        for attempt in 0..config.seek_attempts.max(1) {
-            let mut sent = Instant::now();
-            // The first try goes to the player's own seek. A later one, and a player without
-            // its page, go through the media controls.
-            let pressed =
-                attempt == 0 && self.by_page(attach::Control::Seek(wire_ms)).await.is_some();
-            if pressed {
-                // The player has moved by the time its page answers. The read-back counts from
-                // then, so the round trip does not eat into its window.
-                sent = Instant::now();
-            } else {
-                let operation = session
-                    .TryChangePlaybackPositionAsync(i64::from(wire_ms) * 10_000)
-                    .map_err(failed)?;
-                let accepted = timeout(config.command_timeout, operation)
-                    .await
-                    .map_err(|_| CommandError::Timeout)?
-                    .map_err(failed)?;
-                if !accepted {
-                    last = CommandError::Rejected("the seek was not accepted".into());
-                    sleep(Duration::from_millis(100)).await;
-                    continue;
-                }
-            }
-            let read_back = self
-                .wait_for(&mut rx, None, sent + config.seek_readback, |seen| {
-                    let position = seen.position?;
-                    // A publication from before the seek says nothing about it.
-                    if position.at + Duration::from_millis(40) < sent {
-                        return None;
-                    }
-                    let (expected, tolerance) = if seen.state == PlayerState::Playing {
-                        (
-                            u64::from(target_ms)
-                                + position.at.saturating_duration_since(sent).as_millis() as u64,
-                            250,
-                        )
-                    } else {
-                        (u64::from(target_ms), 100)
-                    };
-                    (u64::from(position.ms).abs_diff(expected) <= tolerance).then_some(position.ms)
-                })
-                .await;
-            // A restarted player can publish the same position for another track.
-            if self.shared.session().as_ref() != Some(session) {
-                return Err(CommandError::NoPlayer);
-            }
-            if let Some(ms) = read_back {
-                return Ok(ms);
-            }
-            {
-                let seen = rx.borrow();
-                // A track the page loaded and that has not played yet has no position in the media
-                // controls: Spotify publishes none until it plays (seen in a live Pod on
-                // 2026-12-14, a seek to 0 waited 2.5 s for a position that never came). The
-                // page did the seek and the player is paused, so its word is the one to take, as
-                // for TIDAL in `load_inner`. A position that says otherwise is not overruled.
-                if pressed && seen.position.is_none() && seen.state == PlayerState::Paused {
-                    return Ok(target_ms);
-                }
-                log::debug!(
-                    target: "orca::players",
-                    "{:?} seek to {target_ms} not read back (try {attempt}, page {pressed})",
-                    self.shared.provider,
-                );
-            }
-            last = CommandError::Timeout;
-        }
-        Err(last)
+        seek_confirmed(&SeekKeys { player: self, session }, self.rx.clone(), target_ms).await
     }
 
     /// Gives the focus back to `before`. The player takes it when its window opens and can take
@@ -770,6 +691,208 @@ impl WinMediaPlayer {
             focus_restored: None,
         })
     }
+}
+
+/// A position stamped this long before a seek was pressed can still come from it: the stamp is
+/// on the wall clock, whose steps are up to 16 ms.
+const STAMP_SLACK: Duration = Duration::from_millis(20);
+/// How far a running player may be from where a seek put it and still have done that seek.
+const PLAYING_TOLERANCE_MS: u32 = 250;
+const PAUSED_TOLERANCE_MS: u32 = 100;
+/// The same for a paused player whose position is taken without a new report.
+const THERE_MS: u32 = 20;
+/// Tries after which a paused player that reports nothing is taken at its page's word.
+const SILENT_TRIES: u32 = 2;
+
+/// What became of a seek given to the player's page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pressed {
+    Yes,
+    No,
+    /// The page did not answer in time. It may have done it.
+    Unknown,
+}
+
+/// The ways a seek reaches a player.
+trait Seeks: Sync {
+    fn provider(&self) -> ProviderKind;
+    fn config(&self) -> &WinConfig;
+    /// Asks the player's own page.
+    fn by_page(&self, wire_ms: u32) -> impl Future<Output = Pressed> + Send;
+    /// Asks through the media controls. False when they refused.
+    fn by_controls(&self, wire_ms: u32) -> impl Future<Output = Result<bool, CommandError>> + Send;
+    /// The player still has the media session the seek began with.
+    fn same_session(&self) -> bool;
+}
+
+struct SeekKeys<'a> {
+    player: &'a WinMediaPlayer,
+    session: &'a Session,
+}
+
+impl Seeks for SeekKeys<'_> {
+    fn provider(&self) -> ProviderKind {
+        self.player.shared.provider
+    }
+
+    fn config(&self) -> &WinConfig {
+        &self.player.shared.config
+    }
+
+    async fn by_page(&self, wire_ms: u32) -> Pressed {
+        match self.player.press_page(attach::Control::Seek(wire_ms)).await {
+            Ok(_) => Pressed::Yes,
+            Err(attach::AttachError::Timeout) => Pressed::Unknown,
+            Err(_) => Pressed::No,
+        }
+    }
+
+    async fn by_controls(&self, wire_ms: u32) -> Result<bool, CommandError> {
+        let operation = self
+            .session
+            .TryChangePlaybackPositionAsync(i64::from(wire_ms) * 10_000)
+            .map_err(failed)?;
+        timeout(self.config().command_timeout, operation)
+            .await
+            .map_err(|_| CommandError::Timeout)?
+            .map_err(failed)
+    }
+
+    fn same_session(&self) -> bool {
+        self.player.shared.session().as_ref() == Some(self.session)
+    }
+}
+
+/// What a report says about a seek to `target_ms` that was pressed at `pressed`: the position,
+/// if the player did the seek. The player moves at some time between the press and the report,
+/// so one that runs may have played on for as long as that.
+fn lands(seen: &Observation, target_ms: u32, pressed: Instant) -> Option<u32> {
+    let position = seen.position?;
+    // A report from before the seek says nothing about it.
+    if position.at + STAMP_SLACK < pressed {
+        return None;
+    }
+    let (tolerance, ran) = if seen.state == PlayerState::Playing {
+        let ran = position.at.saturating_duration_since(pressed).as_millis();
+        (PLAYING_TOLERANCE_MS, u32::try_from(ran).unwrap_or(u32::MAX))
+    } else {
+        (PAUSED_TOLERANCE_MS, 0)
+    };
+    let least = target_ms.saturating_sub(tolerance);
+    let most = target_ms.saturating_add(ran).saturating_add(tolerance);
+    (least..=most).contains(&position.ms).then_some(position.ms)
+}
+
+/// Seeks and reads the position back. Returns the position that was read back.
+///
+/// A seek sent right after a track change can be accepted and lost, so a paused player is asked
+/// again a bounded number of times, which nobody hears. A running player that took a seek is
+/// never sent the same one again: until 2026-12-25 a page that answered more than 40 ms after
+/// the player had published had its report thrown away, and the same half second was played up
+/// to five times. Such a seek ends with [`CommandError::Timeout`]. A running player that
+/// refused is asked again for the place it should have reached by then.
+async fn seek_confirmed(
+    seeks: &impl Seeks,
+    mut rx: watch::Receiver<Observation>,
+    target_ms: u32,
+) -> Result<u32, CommandError> {
+    let config = seeks.config();
+    let provider = seeks.provider();
+    let there = |seen: &Observation| {
+        seen.position
+            .filter(|position| position.ms.abs_diff(target_ms) <= THERE_MS)
+            .map(|position| position.ms)
+            .filter(|_| seen.state == PlayerState::Paused)
+    };
+    if target_ms != 0
+        && let Some(ms) = there(&rx.borrow_and_update())
+    {
+        // Already there. The player would not publish anything new.
+        return Ok(ms);
+    }
+    let began = Instant::now();
+    let ran = rx.borrow().state == PlayerState::Playing;
+    // A running player shows `Loading` for a moment when its track's length changes. It plays on.
+    let runs =
+        |state: PlayerState| state == PlayerState::Playing || (ran && state != PlayerState::Paused);
+    let aim = |state: PlayerState| {
+        let late = u32::try_from(began.elapsed().as_millis()).unwrap_or(u32::MAX);
+        if runs(state) { target_ms.saturating_add(late) } else { target_ms }
+    };
+    let mut by_page = false;
+    let mut last = CommandError::Timeout;
+    for attempt in 0..config.seek_attempts.max(1) {
+        // The first try goes to the player's own seek. A later one, and a player without its
+        // page, go through the media controls.
+        let mut pressed = Instant::now();
+        let mut aim_ms = aim(rx.borrow().state);
+        let answer = if attempt == 0 {
+            seeks.by_page(seek_target(provider, aim_ms)).await
+        } else {
+            Pressed::No
+        };
+        let page = answer == Pressed::Yes;
+        // A running player whose page may have done it is not sent a second seek.
+        let taken = page || (answer == Pressed::Unknown && runs(rx.borrow().state));
+        if !taken {
+            // The page took its time to say no.
+            pressed = Instant::now();
+            aim_ms = aim(rx.borrow().state);
+            if !seeks.by_controls(seek_target(provider, aim_ms)).await? {
+                last = CommandError::Rejected("the seek was not accepted".into());
+                sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        }
+        by_page |= page;
+        let deadline = Instant::now() + config.seek_readback;
+        let read_back = loop {
+            let hit = {
+                let seen = rx.borrow_and_update();
+                // The page did the seek and the player stands where it was sent: it was there
+                // already, and has nothing new to publish.
+                lands(&seen, aim_ms, pressed).or_else(|| there(&seen).filter(|_| page))
+            };
+            let now = Instant::now();
+            if hit.is_some() || now >= deadline {
+                break hit;
+            }
+            let _ = timeout((deadline - now).min(Duration::from_millis(50)), rx.changed()).await;
+        };
+        // A restarted player can publish the same position for another track.
+        if !seeks.same_session() {
+            return Err(CommandError::NoPlayer);
+        }
+        if let Some(ms) = read_back {
+            return Ok(ms);
+        }
+        let seen = rx.borrow().clone();
+        log::info!(
+            target: "orca::players",
+            "{provider:?} seek to {aim_ms} ms not read back after {} ms (try {}, page {page}, {:?}, shows {:?})",
+            pressed.elapsed().as_millis(),
+            attempt + 1,
+            seen.state,
+            seen.position.map(|position| (position.ms, position.at.elapsed().as_millis())),
+        );
+        if runs(seen.state) {
+            return Err(CommandError::Timeout);
+        }
+        // A track the page loaded and that has not played yet has no position in the media
+        // controls: Spotify publishes none until it plays (seen in a live Pod on 2026-12-14, a
+        // seek to 0 waited 2.5 s for a position that never came), or leaves the one of the
+        // track before. The page did the seek and the player is paused, so its word is the one
+        // to take, as for TIDAL in `load_inner`. A report from after the seek that says
+        // otherwise is not overruled.
+        let silent = seen.position.is_none_or(|position| position.at + STAMP_SLACK < began);
+        let enough = seen.position.is_none() || attempt + 1 >= SILENT_TRIES;
+        if by_page && silent && enough && seen.state == PlayerState::Paused {
+            log::info!(target: "orca::players", "{provider:?} published nothing: its page's word is taken");
+            return Ok(target_ms);
+        }
+        last = CommandError::Timeout;
+    }
+    Err(last)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1557,5 +1680,171 @@ mod tests {
             after_start(None, 0.09, own, &[]).await;
             assert_eq!(at_zero, since.elapsed());
         }
+    }
+
+    /// A player that takes a seek and publishes it, each at its time after the press.
+    struct FakeSeeks {
+        config: super::WinConfig,
+        tx: std::sync::Arc<super::watch::Sender<super::Observation>>,
+        /// The page answers after this long. `None`: there is no page.
+        page_ms: Option<u64>,
+        /// The player publishes the new position this long after the press. `None`: never.
+        published_ms: Option<u64>,
+        /// The media controls refuse this many times.
+        refusals: std::sync::Mutex<u32>,
+        sent: std::sync::Mutex<Vec<(u32, u128)>>,
+        since: super::Instant,
+    }
+
+    impl FakeSeeks {
+        fn new(state: super::PlayerState, position: Option<u32>) -> Self {
+            let at = super::Instant::now();
+            let mut seen = super::Observation::new(state);
+            seen.position = position.map(|ms| crate::types::Position { ms, at });
+            Self {
+                config: super::WinConfig::default(),
+                tx: std::sync::Arc::new(super::watch::channel(seen).0),
+                page_ms: Some(5),
+                published_ms: Some(10),
+                refusals: std::sync::Mutex::new(0),
+                sent: std::sync::Mutex::new(Vec::new()),
+                since: at,
+            }
+        }
+
+        fn take(&self, ms: u32) {
+            self.sent.lock().expect("sent").push((ms, self.since.elapsed().as_millis()));
+            let Some(after) = self.published_ms else { return };
+            let tx = std::sync::Arc::clone(&self.tx);
+            tokio::spawn(async move {
+                super::sleep(super::Duration::from_millis(after)).await;
+                let at = super::Instant::now();
+                tx.send_modify(|seen| seen.position = Some(crate::types::Position { ms, at }));
+            });
+        }
+
+        async fn seek(&self, target_ms: u32) -> Result<u32, super::CommandError> {
+            super::sleep(super::Duration::from_millis(100)).await;
+            super::seek_confirmed(self, self.tx.subscribe(), target_ms).await
+        }
+
+        fn sent(&self) -> Vec<u32> {
+            self.sent.lock().expect("sent").iter().map(|(ms, _)| *ms).collect()
+        }
+    }
+
+    impl super::Seeks for FakeSeeks {
+        fn provider(&self) -> super::ProviderKind {
+            super::ProviderKind::Spotify
+        }
+
+        fn config(&self) -> &super::WinConfig {
+            &self.config
+        }
+
+        async fn by_page(&self, wire_ms: u32) -> super::Pressed {
+            let Some(after) = self.page_ms else { return super::Pressed::No };
+            self.take(wire_ms);
+            super::sleep(super::Duration::from_millis(after.min(3_000))).await;
+            if after > 3_000 { super::Pressed::Unknown } else { super::Pressed::Yes }
+        }
+
+        async fn by_controls(&self, wire_ms: u32) -> Result<bool, super::CommandError> {
+            {
+                let mut refusals = self.refusals.lock().expect("refusals");
+                if *refusals > 0 {
+                    *refusals -= 1;
+                    return Ok(false);
+                }
+            }
+            self.take(wire_ms);
+            Ok(true)
+        }
+
+        fn same_session(&self) -> bool {
+            true
+        }
+    }
+
+    use super::{CommandError, PlayerState::Paused, PlayerState::Playing};
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_answers_late_does_not_make_the_seek_play_twice() {
+        // The last one is a page that did the seek and did not answer in time.
+        for page_ms in [5, 60, 400, 2_500, 9_000] {
+            let mut player = FakeSeeks::new(Playing, Some(30_000));
+            player.page_ms = Some(page_ms);
+            let landed = player.seek(60_000).await;
+            assert_eq!(landed, Ok(60_000), "the page took {page_ms} ms");
+            assert_eq!(player.sent(), [60_000], "the page took {page_ms} ms");
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_running_player_is_never_sent_a_seek_it_took_again() {
+        let mut player = FakeSeeks::new(Playing, Some(30_000));
+        player.published_ms = None;
+        assert_eq!(player.seek(60_000).await, Err(CommandError::Timeout));
+        assert_eq!(player.sent(), [60_000]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_running_player_that_shows_loading_for_a_moment_is_not_sent_back() {
+        let mut player = FakeSeeks::new(Playing, Some(30_000));
+        player.published_ms = None;
+        let tx = std::sync::Arc::clone(&player.tx);
+        tokio::spawn(async move {
+            super::sleep(super::Duration::from_millis(150)).await;
+            tx.send_replace(super::Observation::new(super::PlayerState::Loading));
+        });
+        assert_eq!(player.seek(60_000).await, Err(CommandError::Timeout));
+        assert_eq!(player.sent(), [60_000]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_refused_seek_is_sent_for_where_the_player_should_be_by_then() {
+        let mut player = FakeSeeks::new(Playing, Some(30_000));
+        player.page_ms = None;
+        player.refusals = std::sync::Mutex::new(3);
+        assert_eq!(player.seek(60_000).await, Ok(60_300));
+        assert_eq!(player.sent(), [60_300]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_load_whose_track_already_stands_at_its_start_is_over_at_once() {
+        // Spotify had the position 0 already and published nothing for a seek to 0. Every try
+        // ran out, and the load failed after 2.5 s.
+        let mut player = FakeSeeks::new(Paused, Some(0));
+        player.published_ms = None;
+        let began = super::Instant::now();
+        assert_eq!(player.seek(0).await, Ok(0));
+        assert!(began.elapsed().as_millis() < 200, "{:?}", began.elapsed());
+        assert_eq!(player.sent(), [0]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_paused_player_that_publishes_nothing_is_taken_at_its_pages_word() {
+        // The media controls still show where the track before stood.
+        let mut player = FakeSeeks::new(Paused, Some(215_000));
+        player.published_ms = None;
+        assert_eq!(player.seek(0).await, Ok(0));
+        assert_eq!(player.sent(), [0, 0]);
+        // Without the page there is nobody to believe.
+        player.page_ms = None;
+        assert_eq!(player.seek(0).await, Err(CommandError::Timeout));
+    }
+
+    #[test]
+    fn a_report_from_before_a_seek_says_nothing_about_it() {
+        let pressed = super::Instant::now() + super::Duration::from_secs(5);
+        let seen = |ms, before| {
+            let at = pressed - super::Duration::from_millis(before);
+            let mut seen = super::Observation::new(Playing);
+            seen.position = Some(crate::types::Position { ms, at });
+            seen
+        };
+        assert_eq!(super::lands(&seen(60_000, 100), 60_000, pressed), None);
+        assert_eq!(super::lands(&seen(60_000, 10), 60_000, pressed), Some(60_000));
+        assert_eq!(super::lands(&seen(61_000, 0), 60_000, pressed), None);
     }
 }

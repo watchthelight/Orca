@@ -34,14 +34,40 @@ pub const STATUS_EVERY_US: u64 = 1_000_000;
 /// The most steps one call takes between session and follower. They settle in two or three.
 const MOST_STEPS: usize = 64;
 
+/// Lengths of one track may differ by this much between two reports, in milliseconds. The same
+/// tolerance decides whether a load brought the wanted track.
+const LENGTH_TOLERANCE_MS: u32 = 2_000;
+
+/// Which track a report is about.
+///
+/// The length is not part of the name. Players change it while they play one track: Spotify by
+/// a millisecond when a loaded track starts, TIDAL and YouTube Music by some more once they
+/// know the file. Taken for another track, that made the whole Pod skip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TrackMark {
+    /// A number that is the same for two reports with the same title and artists.
+    pub name: u64,
+    /// The length the player gives, in milliseconds. Zero when it does not say.
+    pub length_ms: u32,
+}
+
+impl TrackMark {
+    /// Whether two reports are about the same track.
+    pub const fn same(self, other: Self) -> bool {
+        self.name == other.name
+            && (self.length_ms == 0
+                || other.length_ms == 0
+                || self.length_ms.abs_diff(other.length_ms) <= LENGTH_TOLERANCE_MS)
+    }
+}
+
 /// What the player shows, as the engine read it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Observed {
     /// Its state.
     pub state: PlayerState,
-    /// A number that is the same for two reports exactly when they show the same track. `None`
-    /// when the player shows no track.
-    pub track: Option<u64>,
+    /// Which track it shows. `None` when it shows none.
+    pub track: Option<TrackMark>,
     /// The position the player last published, in milliseconds, and when on the local clock.
     pub position: Option<(u32, u64)>,
 }
@@ -64,13 +90,15 @@ pub enum Answer {
         duration_ms: u32,
         /// The player has only an excerpt of the track.
         preview: bool,
-        /// The number that reports of this track carry in [`Observed::track`].
-        track: u64,
+        /// What reports of this track carry in [`Observed::track`].
+        track: TrackMark,
     },
     /// The load failed.
     LoadFailed(LoadFailure),
     /// Play, pause or seek was carried out.
     Ok,
+    /// A seek was accepted, and the player never showed where it went.
+    Unsure,
     /// Play, pause or seek failed.
     Failed,
 }
@@ -148,8 +176,8 @@ struct Local {
     output: crate::voice::Output,
     alignment: crate::voice::Alignment,
     observed: Observed,
-    /// The number of the track that the last load that worked left in the player.
-    held: Option<u64>,
+    /// The track that the last load that worked left in the player.
+    held: Option<TrackMark>,
     playable: HashMap<ItemId, Playable>,
     /// The command under way: its id, what it is and when it was given.
     command: Option<(u64, Command, u64)>,
@@ -194,15 +222,30 @@ impl Local {
     fn seen(&self) -> Seen {
         let shows = match self.observed.track {
             None => Shows::Nothing,
-            track if track == self.held => Shows::Loaded,
+            Some(track) if self.held.is_some_and(|held| held.same(track)) => Shows::Loaded,
             Some(_) => Shows::Other,
         };
         Seen { state: self.observed.state, shows, position: self.observed.position }
     }
 
     fn saw(&mut self, now: u64, observed: Observed) -> Vec<FollowOutput> {
+        let before = self.seen().shows;
         self.observed = observed;
-        self.follower.saw(now, self.seen())
+        let seen = self.seen();
+        if before == Shows::Loaded
+            && seen.shows == Shows::Other
+            && let (Some(held), Some(track)) = (self.held, observed.track)
+        {
+            // No title goes into the log: whether it changed is enough to tell the cases apart.
+            log::info!(
+                target: "orca::sync",
+                "the player shows another track: same name {}, length {} to {} ms",
+                held.name == track.name,
+                held.length_ms,
+                track.length_ms,
+            );
+        }
+        self.follower.saw(now, seen)
     }
 
     fn done(&mut self, now: u64, id: u64, answer: Answer) -> Vec<FollowOutput> {
@@ -219,6 +262,7 @@ impl Local {
             }
             Answer::LoadFailed(reason) => Done::LoadFailed(reason),
             Answer::Ok => Done::Ok,
+            Answer::Unsure => Done::Unsure,
             Answer::Failed => Done::Failed,
         };
         let mut out = self.follower.done(now, id, done);
@@ -248,7 +292,9 @@ impl Local {
             orders.push(Order::Abandon { id });
             let done = match command {
                 Command::Load { .. } => Done::LoadFailed(LoadFailure::Timeout),
-                Command::Play | Command::Pause | Command::Seek { .. } => Done::Failed,
+                // It may have been carried out and heard.
+                Command::Seek { .. } => Done::Unsure,
+                Command::Play | Command::Pause => Done::Failed,
             };
             out.extend(self.follower.done(now, id, done));
         }

@@ -21,7 +21,7 @@ use orca_protocol::{
 };
 use orca_session::{
     Answer, Done, Door, GuestConfig, GuestEffect, GuestOutput, GuestSide, HostConfig, HostEffect,
-    HostOutput, HostSide, Key, Observed, Order, Playable, Proven,
+    HostOutput, HostSide, Key, Observed, Order, Playable, Proven, TrackMark,
 };
 use orca_sync::{ClockConfig, Tuning};
 
@@ -82,8 +82,8 @@ pub fn track(title: &str, duration_ms: u32) -> Track {
 }
 
 /// The number the engine would give a track in the player, so that two reports can be compared.
-fn print(on: On) -> u64 {
-    match on {
+pub fn print(on: On) -> TrackMark {
+    let name = match on {
         On::Item(item) => {
             let bytes = item.as_bytes();
             let mut low = [0u8; 8];
@@ -91,7 +91,8 @@ fn print(on: On) -> u64 {
             u64::from_be_bytes(low) >> 1
         }
         On::Other(number) => (1 << 63) | u64::from(number),
-    }
+    };
+    TrackMark { name, length_ms: 200_000 }
 }
 
 fn observed(view: View) -> Observed {
@@ -105,10 +106,11 @@ fn answer(done: Done, on: Option<On>) -> Answer {
             position_ms,
             duration_ms,
             preview,
-            track: on.map_or(0, print),
+            track: on.map_or(TrackMark { name: 0, length_ms: 0 }, print),
         },
         Done::LoadFailed(reason) => Answer::LoadFailed(reason),
         Done::Ok => Answer::Ok,
+        Done::Unsure => Answer::Unsure,
         Done::Failed => Answer::Failed,
     }
 }

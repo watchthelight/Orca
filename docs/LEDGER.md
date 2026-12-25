@@ -1384,3 +1384,10 @@ installer reads the runtime's version for the machine and for the account and sk
 when either is there, and on an update. The release workflow now fails unless the mode is exactly
 this and the bootstrapper's signature is Microsoft's. A Windows 10 PC without the runtime is Not
 tested.
+
+## 2026-12-25: correction storms
+
+Review and simulation of the sync path after an evening with 24 corrections in one Pod. The
+faults, the fixes and the numbers before and after are in PROJECT_STATE.md under "Correction
+storms". Ran `cargo test -p orca-sync -p orca-session -p orca-players -p orca-engine` and the
+stress run with 24 seeds. No player was started, loaded or moved. Status: Passed simulation.

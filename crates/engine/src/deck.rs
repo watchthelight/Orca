@@ -12,8 +12,8 @@
 
 use std::{collections::VecDeque, sync::Arc, time::Duration};
 
-use orca_players::{LoadRequest, Observation, ObservedTrack, Player};
-use orca_session::{Answer, Observed};
+use orca_players::{CommandError, LoadRequest, Observation, ObservedTrack, Player};
+use orca_session::{Answer, Observed, TrackMark};
 use tokio::{sync::mpsc, task::JoinHandle, time::timeout};
 
 use crate::{clock::Clock, event::Local, event::Sink};
@@ -73,9 +73,9 @@ impl Deck {
     }
 }
 
-/// A number that is the same for two reports exactly when they show the same track: FNV-1a over
-/// title, artists and length as the player gives them.
-pub(crate) fn fingerprint(track: &ObservedTrack) -> u64 {
+/// Which track a report shows: FNV-1a over title and artists as the player gives them, and the
+/// length next to it.
+pub(crate) fn mark(track: &ObservedTrack) -> TrackMark {
     const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
     const PRIME: u64 = 0x0000_0100_0000_01b3;
     let mut hash = OFFSET;
@@ -92,15 +92,14 @@ pub(crate) fn fingerprint(track: &ObservedTrack) -> u64 {
     for artist in &track.artists {
         feed(artist.as_bytes());
     }
-    feed(&track.duration_ms.to_le_bytes());
-    hash
+    TrackMark { name: hash, length_ms: track.duration_ms }
 }
 
 /// What the session is told about a publication of the player.
 pub(crate) fn observed(observation: &Observation, clock: &Clock) -> Observed {
     Observed {
         state: observation.state,
-        track: observation.track.as_ref().map(fingerprint),
+        track: observation.track.as_ref().map(mark),
         position: observation.position.map(|position| (position.ms, clock.at(position.at))),
     }
 }
@@ -173,13 +172,17 @@ async fn perform(player: &dyn Player, work: Work) -> Answer {
                 position_ms: loaded.position_ms,
                 duration_ms: loaded.track.duration_ms,
                 preview: loaded.preview,
-                track: fingerprint(&loaded.track),
+                track: mark(&loaded.track),
             },
             Err(error) => Answer::LoadFailed(error.into()),
         },
         Work::Play => done(player.play().await),
         Work::Pause => done(player.pause().await),
-        Work::Seek(position_ms) => done(player.seek(position_ms).await),
+        Work::Seek(position_ms) => match player.seek(position_ms).await {
+            // The player took the seek and did not show where it went.
+            Err(CommandError::Timeout) => Answer::Unsure,
+            other => done(other),
+        },
     }
 }
 
@@ -197,17 +200,23 @@ mod tests {
     }
 
     #[test]
-    fn the_fingerprint_follows_title_artists_and_length_only() {
-        let a = track("Blue hour", &["Stillwater"], 222_000);
-        let mut with_album = a.clone();
+    fn a_track_keeps_its_mark_when_only_its_length_or_album_moves() {
+        let a = mark(&track("Blue hour", &["Stillwater"], 222_000));
+        let same = |title: &str, artists: &[&str], ms| a.same(mark(&track(title, artists, ms)));
+        let mut with_album = track("Blue hour", &["Stillwater"], 222_000);
         with_album.album = Some("Northern Lights".into());
-        assert_eq!(fingerprint(&a), fingerprint(&with_album));
-        assert_ne!(fingerprint(&a), fingerprint(&track("Blue hour", &["Stillwater"], 222_001)));
-        assert_ne!(fingerprint(&a), fingerprint(&track("Blue hours", &["Stillwater"], 222_000)));
-        assert_ne!(fingerprint(&a), fingerprint(&track("Blue hour", &["Still", "water"], 222_000)));
+        assert!(a.same(mark(&with_album)));
+        // Spotify gives one millisecond more once a loaded track plays.
+        assert!(same("Blue hour", &["Stillwater"], 222_001));
+        // TIDAL's file against what its page said before a new media session dropped that.
+        assert!(same("Blue hour", &["Stillwater"], 220_400));
+        assert!(same("Blue hour", &["Stillwater"], 0), "a length that is not known yet");
+        assert!(!same("Blue hour", &["Stillwater"], 224_001), "another cut of the song");
+        assert!(!same("Blue hours", &["Stillwater"], 222_000));
+        assert!(!same("Blue hour", &["Still", "water"], 222_000));
         assert_ne!(
-            fingerprint(&track("ab", &["c"], 1)),
-            fingerprint(&track("a", &["bc"], 1)),
+            mark(&track("ab", &["c"], 1)),
+            mark(&track("a", &["bc"], 1)),
             "the separator keeps fields apart"
         );
     }

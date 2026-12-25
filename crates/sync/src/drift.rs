@@ -23,6 +23,22 @@ const MINUTE_US: u64 = 60_000_000;
 /// Readings that differ by more than this among themselves are not acted on: twice the
 /// threshold, and at least this many milliseconds.
 const LEAST_SPREAD_MS: i64 = 300;
+/// An error above this is acted on by what one report of the player says, in milliseconds. A
+/// smaller one needs a second report that agrees. A single report can be off by itself: in 45
+/// seconds of Spotify on 2026-12-25 one moved by 125 ms, more than the balanced threshold.
+const LARGE_MS: u64 = 300;
+/// A report that no later one has taken back for this long counts as agreed with, in
+/// microseconds. TIDAL and the web players publish only when something changes, so a second
+/// report may never come. Spotify's come about every 4.5 seconds.
+const STANDS_US: u64 = 5_000_000;
+/// After this many corrections in a row that did not bring the error down by half, the player
+/// is left alone for `REST_US` microseconds. Another seek is one more jump and helps no more.
+const MOST_USELESS: u32 = 2;
+const REST_US: u64 = 60_000_000;
+/// A seek that leaves the player this close did what a seek can, in milliseconds. Spotify takes
+/// 114 to 240 ms over one, so where it lands scatters by about 60 either way. With Discord
+/// Sync the threshold is finer than that.
+const SCATTER_MS: u64 = 120;
 /// The most the cooldown is multiplied by while corrections keep being needed.
 const MOST_BACKOFF: u32 = 4;
 /// Where a seek is aimed ahead of the expected position before anything was learned, and the
@@ -43,6 +59,12 @@ pub struct Reading {
     /// False when the numbers behind it cannot be relied on: the player's last report is old,
     /// or the clock estimate is stale or too wide.
     pub trusted: bool,
+    /// When the player published the position behind it, in microseconds on the clock the
+    /// controller is given. Several readings can rest on one report.
+    pub reported_us: u64,
+    /// That position less the time it was published, in milliseconds: the same number for
+    /// every report of a player that runs on without a jump, whatever the timeline does.
+    pub place_ms: i64,
 }
 
 /// What the controller wants done.
@@ -76,6 +98,19 @@ pub struct Controller {
     last_took_ms: Option<i32>,
     corrected_at: VecDeque<u64>,
     corrections: u32,
+    /// When the player was last told to start or to move. A report from before that says
+    /// nothing about what came of it.
+    moved_us: u64,
+    /// The last report since then, as the time it was made and its place.
+    report: Option<(u64, i64)>,
+    /// The place in the report before that one.
+    earlier: Option<i64>,
+    /// The size of the error the last correction was made for, until it is judged.
+    corrected_ms: Option<u64>,
+    /// Corrections in a row that did not help.
+    useless: u32,
+    /// The player is left alone until this time, and the size of the error when that began.
+    rest: Option<(u64, u64)>,
 }
 
 impl Controller {
@@ -96,6 +131,12 @@ impl Controller {
             last_took_ms: None,
             corrected_at: VecDeque::new(),
             corrections: 0,
+            moved_us: 0,
+            report: None,
+            earlier: None,
+            corrected_ms: None,
+            useless: 0,
+            rest: None,
         }
     }
 
@@ -109,7 +150,9 @@ impl Controller {
     /// seek measurements against the previous target are no longer valid.
     /// Keep the correction budget, cooldown and learned command latency.
     pub fn retarget(&mut self) {
+        // What the reports say about the player itself still holds.
         self.recent.clear();
+        self.corrected_ms = None;
         self.error_ms = None;
         self.wanted = false;
         self.learning = false;
@@ -130,7 +173,7 @@ impl Controller {
     /// The timeline is not playing. There is nothing to hold the player to.
     pub fn stop(&mut self) {
         self.lock = LockState::Idle;
-        self.recent.clear();
+        self.forget_reports();
         self.error_ms = None;
         self.wanted = false;
         self.learning = false;
@@ -140,7 +183,9 @@ impl Controller {
     /// player gets time to settle and may then be corrected at once.
     pub fn restart(&mut self, now_us: u64) {
         self.lock = LockState::Stabilizing;
-        self.recent.clear();
+        self.forget_reports();
+        self.useless = 0;
+        self.rest = None;
         self.error_ms = None;
         self.wanted = false;
         self.learning = false;
@@ -154,6 +199,54 @@ impl Controller {
     pub fn aligned(&mut self, now_us: u64) {
         self.restart(now_us);
         self.learning = true;
+    }
+
+    /// The player was told to start or to move at this time. Call it before
+    /// [`Controller::restart`], [`Controller::aligned`], [`Controller::corrected`] or
+    /// [`Controller::unsure`], which are called when the player has answered.
+    pub fn moved(&mut self, asked_us: u64) {
+        self.moved_us = asked_us;
+    }
+
+    fn forget_reports(&mut self) {
+        self.recent.clear();
+        self.report = None;
+        self.earlier = None;
+        self.corrected_ms = None;
+    }
+
+    /// Notes which report a settled reading rests on.
+    fn note_report(&mut self, reading: Reading) {
+        if reading.reported_us <= self.moved_us {
+            return;
+        }
+        match self.report {
+            Some((at, _)) if at == reading.reported_us => return,
+            Some((_, before)) => self.earlier = Some(before),
+            // The first since the player was told to move. The readings so far rest on one from
+            // before that.
+            None => self.recent.clear(),
+        }
+        self.report = Some((reading.reported_us, reading.place_ms));
+    }
+
+    /// Whether the player's reports bear out an error of this size well enough to act on it.
+    fn borne_out(&self, now_us: u64, reading: Reading, size: u64) -> bool {
+        if reading.reported_us <= self.moved_us {
+            // Nothing was published since the player was told to move. Once that has lasted,
+            // the old report is all there is to go by.
+            return now_us.saturating_sub(self.moved_us) >= STANDS_US;
+        }
+        let agreed = self.earlier.is_some_and(|before| {
+            // What the report before would say about the timeline as it is now.
+            let error = reading.error_ms.saturating_add(before.saturating_sub(reading.place_ms));
+            let over = |error: i64| error.unsigned_abs() > u64::from(self.tuning.threshold_ms);
+            before.abs_diff(reading.place_ms) <= u64::from(self.tuning.deadband_ms)
+                || (error.signum() == reading.error_ms.signum()
+                    && over(error)
+                    && over(reading.error_ms))
+        });
+        size > LARGE_MS || agreed || now_us.saturating_sub(reading.reported_us) >= STANDS_US
     }
 
     /// Take one comparison and say what to do.
@@ -173,6 +266,7 @@ impl Controller {
             return Advice::Keep;
         }
 
+        self.note_report(reading);
         let needed = self.tuning.confirmations();
         while self.recent.len() >= needed {
             self.recent.pop_front();
@@ -203,7 +297,12 @@ impl Controller {
         self.error_ms = Some(error);
         let size = error.unsigned_abs();
 
-        if self.learning {
+        // A report from before the seek says nothing about how the seek went.
+        let answered = reading.reported_us > self.moved_us;
+        // When none came for this long, none will: the seek did not move the player.
+        let silent = !answered && now_us.saturating_sub(self.moved_us) >= STANDS_US;
+        let mut understood = false;
+        if answered && self.learning {
             // The first settled error after an aimed seek is what the seek missed by, and the
             // lead it was aimed with less that error is what the player took to act.
             self.learning = false;
@@ -214,10 +313,17 @@ impl Controller {
                     // Two in a row that took the same time are believed.
                     Some(last) if last.abs_diff(took) <= self.tuning.deadband_ms => {
                         self.lead.replace(i32::midpoint(last, took));
+                        understood = true;
                     }
                     // The first seek of all, and far off: the starting value does not fit this
                     // player, and what the seek showed is a better start.
-                    None if size > u64::from(self.tuning.threshold_ms) => self.lead.replace(took),
+                    None if size > u64::from(self.tuning.threshold_ms) && size <= LARGE_MS => {
+                        self.lead.replace(took);
+                    }
+                    // One seek that took far longer than thought says that the computer was
+                    // busy, not what the player is like. The next one aimed by it would miss
+                    // the other way. It counts when a second one is like it.
+                    _ if size > LARGE_MS => {}
                     // Seeks differ from one to the next (Spotify's by 60 ms either way), so
                     // one miss moves the lead a part of the way.
                     _ => self.lead.adjust(-missed),
@@ -225,11 +331,45 @@ impl Controller {
             }
             self.last_took_ms = Some(took);
         }
+        if (answered || silent)
+            && let Some(before) = self.corrected_ms.take()
+        {
+            let near = SCATTER_MS.max(u64::from(self.tuning.threshold_ms));
+            if answered && (size <= near || size * 2 <= before) {
+                self.useless = 0;
+            } else if understood {
+                // The next seek is aimed by what two that missed alike have shown. It is worth
+                // one more try, and soon.
+                self.cooldown_until_us = self
+                    .cooldown_until_us
+                    .min(now_us.saturating_add(u64::from(self.tuning.cooldown_ms) * 1000));
+            } else {
+                self.useless += 1;
+            }
+            if self.useless >= MOST_USELESS {
+                self.rest = Some((now_us.saturating_add(REST_US), size));
+            }
+            if silent {
+                self.learning = false;
+            }
+        }
+        if self.rest.is_some_and(|(until, then)| now_us >= until || size > then.max(LARGE_MS) * 2) {
+            // Time is up, or something new happened to the player.
+            self.rest = None;
+        }
 
         let limit = if self.wanted { self.tuning.deadband_ms } else { self.tuning.threshold_ms };
-        self.wanted = size > u64::from(limit);
+        let over = size > u64::from(limit);
+        // A correction is owed until the error is back inside the deadband, so one odd report
+        // must not make it owed.
+        let borne_out = self.borne_out(now_us, reading, size);
+        self.wanted = over && (self.wanted || borne_out);
         while self.corrected_at.front().is_some_and(|at| now_us.saturating_sub(*at) > MINUTE_US) {
             self.corrected_at.pop_front();
+        }
+        if over && !borne_out {
+            self.lock = LockState::Acquiring;
+            return Advice::Keep;
         }
         if !self.wanted {
             self.lock = LockState::Locked;
@@ -239,8 +379,9 @@ impl Controller {
             }
             return Advice::Keep;
         }
-        if now_us < self.cooldown_until_us {
+        if now_us < self.cooldown_until_us || self.rest.is_some() {
             self.lock = LockState::Cooldown;
+            self.limited = self.rest.is_some();
             return Advice::Keep;
         }
         if self.corrected_at.len() >= self.tuning.corrections_per_minute as usize {
@@ -252,15 +393,24 @@ impl Controller {
         Advice::Seek { lead_ms: self.lead.ms() }
     }
 
-    /// The advised seek was sent to the player.
+    /// The advised seek was sent and the player never showed where it went. It may have been
+    /// heard, so it counts like any other, and nothing is learned from it.
+    pub fn unsure(&mut self, now_us: u64) {
+        self.corrected(now_us);
+        self.learning = false;
+    }
+
+    /// The advised seek was carried out by the player.
     pub fn corrected(&mut self, now_us: u64) {
+        let size = self.error_ms.map(i64::unsigned_abs);
         self.corrections = self.corrections.saturating_add(1);
         self.corrected_at.push_back(now_us);
         self.settle_until_us = now_us.saturating_add(SETTLE_US);
         self.cooldown_until_us = now_us
             .saturating_add(u64::from(self.tuning.cooldown_ms) * 1000 * u64::from(self.backoff));
         self.backoff = (self.backoff * 2).min(MOST_BACKOFF);
-        self.recent.clear();
+        self.forget_reports();
+        self.corrected_ms = size;
         self.wanted = false;
         self.learning = true;
         self.lock = LockState::Correcting;

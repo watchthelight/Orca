@@ -156,10 +156,13 @@ minus expected position, goes to the drift controller of `crates/sync`:
 | Settling time | 1.5 s after a start, seek or correction | the player's first reports after a command are not used |
 | Confirmation | 3 readings, about a second | one odd reading moves nothing. The middle one counts |
 | Agreement | readings more than 300 ms apart among themselves are not acted on | outliers |
+| Second report | an error up to 300 ms needs two reports of the player that agree, or one that has stood for 5 s. A larger one needs one report | several readings can rest on one report, and one can be wrong by itself: Spotify's was once 125 ms off on 2026-12-25 |
+| After a move | a report from before the last command says nothing about it. If none comes for 5 s, the old one is used again | nothing is judged or learned by an old report |
 | Threshold | 120 ms | an error above it is corrected with one seek |
 | Deadband | 40 ms | once a correction is wanted it stays wanted until the error is under this. An error under the threshold that was never over it is left alone |
 | Cooldown | 8 s after a correction, then 16 s and 32 s while corrections keep being needed | no repeated seeking |
 | Rate | at most 4 corrections in any minute | the same, as a hard cap |
+| Rest | after two corrections in a row that did not halve the error, none for 60 s. An error twice as large, a new start or a seek in the Pod ends it | a seek that does not help is only a jump |
 | Lead | the seek is aimed ahead by the time the player takes to act on a seek: 30 ms at first, 180 ms for Spotify | learned from every aimed seek, see below |
 | Trust | a reading taken on a stale clock estimate is not acted on | nothing is corrected on a guess |
 
@@ -203,9 +206,15 @@ Pod or is a correction. The first settled reading afterwards says what the seek 
 the lead less that miss is the time the player took. A miss inside the deadband changes
 nothing. Two seeks in a row that took the same time, to within the deadband, are believed
 outright. So is the very first seek when it misses by more than the threshold, because then
-the starting value does not fit the player at all. Any other miss moves the lead part of the
+the starting value does not fit the player at all. A single miss of more than 300 ms teaches
+nothing until a second one is like it: the computer was busy. Any other miss moves the lead part of the
 way, because one player's seeks differ among themselves: Spotify's by about 60 ms to either
 side.
+
+A running player that took a seek is never sent the same place again. If the player does not
+show within half a second where it went, the seek counts as made and unconfirmed: it uses up a
+correction and teaches nothing. A player that refused is asked again for the place it should
+have reached by then. A paused player may be asked again, since nobody hears it.
 
 Going back within three seconds of an item's start returns to the item before it. Later than
 that, the item starts again, which is a seek inside the same generation and needs no load.
@@ -249,7 +258,7 @@ How a change in the player is read:
 | playing, while the Pod is paused | play. That player keeps running and the other one catches up |
 | a position 1.5 s further on than the clock allows, or 3 s further back | seek. Backward needs more, because a stalling player falls back too and that is for the controller |
 | a paused position more than 500 ms from where it was held | seek |
-| another track for more than 700 ms | skip. The Pod goes on to its next item, not to what the player picked |
+| another track for more than 700 ms | skip. The Pod goes on to its next item, not to what the player picked. The same title and artists with a length within 2 s are the same track |
 | a stop or another track within 2.5 s of the track's end | the track ending by itself. No intent |
 
 A side can also stop following. Its player is then left alone entirely and the Pod plays on

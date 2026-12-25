@@ -173,6 +173,8 @@ pub enum Done {
     LoadFailed(LoadFailure),
     /// Play, pause or seek was carried out.
     Ok,
+    /// A seek was accepted, and the player never showed where it went.
+    Unsure,
     /// Play, pause or seek failed.
     Failed,
 }
@@ -613,9 +615,13 @@ impl Follower {
         self.jumped = false;
         // An answer of the wrong kind says that the command failed.
         let done = match (busy.command, done) {
-            (Command::Load { .. }, Done::Ok | Done::Failed) => {
+            (Command::Load { .. }, Done::Ok | Done::Unsure | Done::Failed) => {
                 Done::LoadFailed(LoadFailure::Player)
             }
+            // Only a seek in a running player can be left at that. A player that stands is
+            // moved again, which is not heard.
+            (Command::Play | Command::Pause, Done::Unsure) => Done::Failed,
+            (Command::Seek { .. }, Done::Unsure) if self.believed != Some(true) => Done::Failed,
             (
                 Command::Play | Command::Pause | Command::Seek { .. },
                 Done::Loaded { .. } | Done::LoadFailed(_),
@@ -676,6 +682,7 @@ impl Follower {
                 self.last_running = None;
                 self.started = Some(now);
                 self.started_fresh = std::mem::take(&mut self.fresh);
+                self.controller.moved(busy.since);
                 self.controller.restart(now);
                 self.next_reading = now;
             }
@@ -689,7 +696,7 @@ impl Follower {
                 self.last_running = None;
                 self.controller.stop();
             }
-            (Command::Seek { position_ms }, Done::Ok) => {
+            (Command::Seek { position_ms }, Done::Ok | Done::Unsure) => {
                 if self.believed == Some(true) {
                     // A report from before the seek says nothing about where the player is now.
                     if self.last_running.is_some_and(|(_, at)| at < busy.since) {
@@ -698,11 +705,21 @@ impl Follower {
                     if self.last_played.is_some_and(|(_, at)| at < busy.since) {
                         self.last_played = None;
                     }
+                    let sure = done == Done::Ok;
+                    self.controller.moved(busy.since);
                     match busy.purpose {
-                        Purpose::Correct => self.controller.corrected(now),
-                        Purpose::Align => self.controller.aligned(now),
-                        Purpose::Place => self.controller.restart(now),
+                        Purpose::Correct if sure => self.controller.corrected(now),
+                        Purpose::Correct => self.controller.unsure(now),
+                        Purpose::Align if sure => self.controller.aligned(now),
+                        Purpose::Align | Purpose::Place => self.controller.restart(now),
                     }
+                    log::info!(
+                        target: "orca::sync",
+                        "{:?} seek to {position_ms} ms took {} ms, read back: {sure}; correction {} of this Pod",
+                        busy.purpose,
+                        now.saturating_sub(busy.since) / 1000,
+                        self.controller.corrections(),
+                    );
                     self.started = None;
                 } else {
                     self.held = Some(position_ms);
@@ -1012,6 +1029,12 @@ impl Follower {
             let by_itself =
                 self.parked || (self.believed == Some(true) && self.near_end(target, since));
             let length = self.track_ms;
+            log::info!(
+                target: "orca::sync",
+                "the player left the Pod's track: shows another {other}, {:?}, by itself {by_itself}, last seen at {:?} of {length:?} ms",
+                self.seen.state,
+                self.last_played.map(|(ms, _)| ms),
+            );
             self.forget();
             if by_itself {
                 self.finished = true;
@@ -1295,6 +1318,13 @@ impl Follower {
             // player.
             self.started = None;
             let fair_ms = error_ms + self.pressed_late_ms;
+            log::info!(
+                target: "orca::sync",
+                "started {error_ms:+} ms off, pressed {} ms late, first start {}, expected to take {} ms",
+                self.pressed_late_ms,
+                self.started_fresh,
+                if self.started_fresh { self.first_latency.ms() } else { self.play_latency.ms() },
+            );
             // A player that joins a track that runs is loaded inside the track and started
             // at once. That start says little about the others: in the same measurement
             // Spotify came in 185 ms behind on it, and the start of the next track, which
@@ -1317,9 +1347,16 @@ impl Follower {
             self.next_reading =
                 now.saturating_add(u64::from(self.tuning.observe_interval_ms) * 1000);
             let trusted = self.clock.is_some_and(|(_, sure)| sure);
-            if let Advice::Seek { lead_ms } =
-                self.controller.observe(now, Reading { error_ms, trusted })
-            {
+            let (shown_ms, reported_us) = self.seen.position.unwrap_or_default();
+            let place_ms = i64::from(shown_ms)
+                .saturating_sub(i64::try_from(reported_us / 1000).unwrap_or(i64::MAX));
+            let reading = Reading { error_ms, trusted, reported_us, place_ms };
+            if let Advice::Seek { lead_ms } = self.controller.observe(now, reading) {
+                log::info!(
+                    target: "orca::sync",
+                    "correcting: {error_ms:+} ms off at {position_ms} ms, by a report {} ms old; aimed {lead_ms} ms ahead",
+                    now.saturating_sub(reported_us) / 1000,
+                );
                 let command =
                     Command::Seek { position_ms: clamp(expected_ms + i64::from(lead_ms)) };
                 self.issue(now, command, Purpose::Correct, generation, out);
@@ -1359,6 +1396,14 @@ impl Follower {
         let until = now.saturating_add(ASK_US);
         self.asked_until = Some(until);
         self.wake_at(until);
+        let what = match action {
+            Action::Skip { .. } => "skip",
+            Action::Pause => "pause",
+            Action::Play => "play",
+            Action::Seek { .. } => "seek",
+            _ => "something else",
+        };
+        log::info!(target: "orca::sync", "the player asks the Pod to {what}");
         // A development build says what the player made the Pod do, where a test can read it.
         #[cfg(debug_assertions)]
         eprintln!(
