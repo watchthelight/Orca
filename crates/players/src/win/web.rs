@@ -118,6 +118,29 @@ pub(super) fn worth_publishing(last: &Observation, seen: &Seen, now: Instant) ->
     }
 }
 
+/// Remembers that the page was sent somewhere, until where it went is published.
+///
+/// A move of less than [`POSITION_SLACK_MS`] is not news by itself, and the follower would go on
+/// reading the position from before it: it took the seek for lost and made it again.
+#[derive(Debug, Default)]
+pub(super) struct Sought(Mutex<Option<Instant>>);
+
+impl Sought {
+    /// The page did a seek, and was seen to, just now.
+    pub(super) fn mark(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+    }
+
+    /// Whether what the page showed at `at` is the first look since a seek.
+    pub(super) fn due(&self, at: Instant) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take_if(|sought| at >= *sought)
+            .is_some()
+    }
+}
+
 /// The track a load left in the page, as the load answered it. Every publication under the same
 /// id carries the same details: with others the Pod takes it for another track and goes on to
 /// the next one. An id the listener picks in the page is another track and shows as it is.
@@ -145,6 +168,7 @@ impl LoadedTrack {
 struct Shared {
     tx: watch::Sender<Observation>,
     loaded: Mutex<Option<LoadedTrack>>,
+    sought: Sought,
     /// The listener holds this player muted on this computer.
     muted: AtomicBool,
     /// The page plays an advertisement now.
@@ -156,6 +180,7 @@ impl Shared {
         Self {
             tx: watch::channel(Observation::new(PlayerState::Absent)).0,
             loaded: Mutex::new(None),
+            sought: Sought::default(),
             muted: AtomicBool::new(false),
             advert: AtomicBool::new(false),
         }
@@ -175,9 +200,10 @@ impl Shared {
         if let Some(loaded) = loaded.as_ref() {
             loaded.settle(&mut seen);
         }
+        let due = self.sought.due(at);
         self.tx.send_if_modified(|last| {
             // Compare and publish the position at the same instant.
-            if !worth_publishing(last, &seen, at) {
+            if !due && !worth_publishing(last, &seen, at) {
                 return false;
             }
             *last = Observation {
@@ -402,7 +428,7 @@ impl Player for WebPlayer {
             seen.position_ms.is_some_and(|ms| ms.abs_diff(position_ms) <= 1_500)
         })
         .await
-        .map(|_| ())
+        .map(|_| self.shared.sought.mark())
         .ok_or(CommandError::Timeout)
     }
 
@@ -519,6 +545,27 @@ mod tests {
         assert!(!worth_publishing(&last, &seen(30_020), now));
         assert!(worth_publishing(&last, &seen(29_860), now));
         assert!(worth_publishing(&last, &seen(30_140), now));
+    }
+
+    #[test]
+    fn a_seek_is_published_however_short_it_was() {
+        let shared = Shared::new();
+        let mut rx = shared.tx.subscribe();
+        let start = Instant::now();
+        let after = |ms| start + Duration::from_millis(ms);
+        shared.show(read(PROVIDER, &answer("playing", 30_000)), start);
+        assert!(rx.has_changed().expect("open"));
+        rx.borrow_and_update();
+        // Discord Sync moved the player by 50 ms.
+        *shared.sought.0.lock().expect("sought") = Some(after(1_000));
+        // A look from before the seek, answered after it, is not the news.
+        shared.show(read(PROVIDER, &answer("playing", 30_990)), after(990));
+        assert!(!rx.has_changed().expect("open"));
+        shared.show(read(PROVIDER, &answer("playing", 31_150)), after(1_100));
+        assert_eq!(rx.borrow_and_update().position.map(|at| at.ms), Some(31_150));
+        // Once is enough.
+        shared.show(read(PROVIDER, &answer("playing", 31_400)), after(1_350));
+        assert!(!rx.has_changed().expect("open"));
     }
 
     #[test]

@@ -34,7 +34,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
 
-use super::web::{Seen, read, refused, worth_publishing};
+use super::web::{Seen, Sought, read, refused, worth_publishing};
 use super::{held, player::keep_muted, raw};
 use crate::attach::{self, AttachError, Control};
 use crate::matching::{Verdict, valid_track_id, verify};
@@ -106,6 +106,7 @@ pub struct QobuzPlayer {
     tx: Arc<watch::Sender<Observation>>,
     rx: watch::Receiver<Observation>,
     looking: JoinHandle<()>,
+    sought: Arc<Sought>,
     /// Where a load keeps its note about the mute it holds.
     notes: Option<PathBuf>,
     /// Counts the listener's mutes, so that an older watch ends when a newer one starts.
@@ -131,8 +132,9 @@ impl QobuzPlayer {
     pub fn start(notes: Option<PathBuf>) -> Self {
         let (tx, rx) = watch::channel(Observation::new(PlayerState::Absent));
         let tx = Arc::new(tx);
-        let looking = tokio::spawn(look(Arc::clone(&tx)));
-        Self { tx, rx, looking, notes, mute_turn: Arc::new(AtomicU64::new(0)) }
+        let sought = Arc::new(Sought::default());
+        let looking = tokio::spawn(look(Arc::clone(&tx), Arc::clone(&sought)));
+        Self { tx, rx, looking, sought, notes, mute_turn: Arc::new(AtomicU64::new(0)) }
     }
 
     /// Waits until the page shows what `test` wants, at most `patience`.
@@ -154,7 +156,7 @@ impl QobuzPlayer {
 }
 
 /// Asks the page what it shows, a few times a second, and publishes what changed.
-async fn look(tx: Arc<watch::Sender<Observation>>) {
+async fn look(tx: Arc<watch::Sender<Observation>>, sought: Arc<Sought>) {
     let mut changed = 0u64;
     loop {
         let asked = Instant::now();
@@ -166,7 +168,7 @@ async fn look(tx: Arc<watch::Sender<Observation>>) {
         let next = match answer {
             Ok(answer) => {
                 let seen = read(PROVIDER, &answer);
-                worth_publishing(&last, &seen, now).then(|| Observation {
+                (sought.due(at) || worth_publishing(&last, &seen, now)).then(|| Observation {
                     state: seen.state,
                     position: seen.position_ms.map(|ms| Position { ms, at }),
                     track: seen.track,
@@ -297,7 +299,7 @@ impl Player for QobuzPlayer {
         attach::control(PROVIDER, Control::Seek(target)).await.map_err(refused)?;
         self.shown(CONFIRM, |seen| seen.position_ms.is_some_and(|ms| ms.abs_diff(target) <= 1_500))
             .await
-            .map(|_| ())
+            .map(|_| self.sought.mark())
             .ok_or(CommandError::Timeout)
     }
 
