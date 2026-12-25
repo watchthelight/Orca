@@ -3,6 +3,24 @@
 
 Last updated: 2026-12-25.
 
+## Release 3.1.54 (prepared 2026-12-25)
+
+A patch release for the [web player skips](#web-player-skips-2026-12-23)
+(#102), the [correction storms](#correction-storms-2026-12-25) (#103),
+the [YouTube Music faults](#youtube-music-live-run-2026-12-25) below and
+the late Qobuz load (#98). No audit increment. PR #95 is not in it.
+
+- The upgrade step of the release workflow installs signed 3.1.53 first.
+- The pre-commit run at 1054b60, with these version numbers in the
+  tree, passed 1417 Rust tests with 40 ignored and 379 desktop tests
+  with one expected failure.
+- On the 3.1.54 native debug build, on a desktop that is not shown, with
+  the simulated player, at Home: `net-surface.ps1 -Root orca-native
+  -Seconds 40` saw Orca in 845 of 845 readings, no TCP listener, 6
+  outgoing rows and no UDP binding. No Pod was open.
+- Not tested. `scripts/probes/keyboard.py`: it needs the screen, which
+  was in use. Two computers, and the fixes in a signed program.
+
 ## YouTube Music live run (2026-12-25)
 
 On the owner's word: the YouTube Music page itself hosts a Pod, the

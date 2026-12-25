@@ -4,6 +4,15 @@
 Notable changes per release. Versions follow semantic versioning once the first prerelease exists.
 Protocol-breaking changes are called out under their own heading.
 
+## 3.1.54 - 2026-12-25
+
+- Pods correct songs less often on a busy computer. A small difference now has to show up twice before Orca moves a song, and Orca rests when moving it does not help. In a simulation of busy computers, corrections fell by more than a third.
+- A Pod no longer skips a song when YouTube Music, Apple Music or SoundCloud changes its artist or length while it plays.
+- YouTube Music keeps playing when you mute it in Orca and minimize its window.
+- The volume Orca shows for YouTube Music now matches the slider on its page.
+- If somebody without YouTube Premium gets a long ad, the Pod waits up to five minutes so everyone starts together. Hosts can press "Start anyway".
+- A Qobuz track that loads too late is held paused and leaves the queue in Qobuz alone.
+
 ## 3.1.53 - 2026-12-22
 
 - A freshly started TIDAL could play its first song silently. When the Windows volume mixer still showed 0 for TIDAL, Orca kept that 0. It now keeps the volume set in TIDAL. If you set TIDAL to 0 yourself, it stays silent.
