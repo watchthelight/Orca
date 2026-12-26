@@ -3,9 +3,9 @@
 
 Last updated: 2026-12-25.
 
-## Release 3.1.54 (prepared 2026-12-25)
+## Published 3.1.54 (2026-12-25 23:44 UTC)
 
-A patch release for the [web player skips](#web-player-skips-2026-12-23)
+Tag v3.1.54 at 582d7b5. A patch release for the [web player skips](#web-player-skips-2026-12-23)
 (#102), the [correction storms](#correction-storms-2026-12-25) (#103),
 the [YouTube Music faults](#youtube-music-live-run-2026-12-25) below and
 the late Qobuz load (#98). No audit increment. PR #95 is not in it.
@@ -18,8 +18,25 @@ the late Qobuz load (#98). No audit increment. PR #95 is not in it.
   the simulated player, at Home: `net-surface.ps1 -Root orca-native
   -Seconds 40` saw Orca in 845 of 845 readings, no TCP listener, 6
   outgoing rows and no UDP binding. No Pod was open.
+- Passed live. [Run 51864662046](https://github.com/watchthelight/Orca/actions/runs/51864662046)
+  built and signed the native app. Windows startup, installation,
+  uninstall and upgrade from signed 3.1.53 passed. The opening window
+  still extended past the right and bottom edges in the screenshot of
+  the 1024 by 768 desktop (#69).
+- The draft notes matched docs/releases/v3.1.54.md. All three SHA-256
+  sums matched the downloads. Authenticode showed a valid timestamped
+  signature from the same publisher as 3.1.53. File and product versions
+  were 3.1.54. The update example verified the signature and
+  embedded-scripts.mjs checked 20 scripts. `gh attestation verify`
+  matched the program, update list and notices to the release workflow,
+  tag and commit.
+- Passed live. The public update check from 3.1.53 offered 3.1.54,
+  verified 40209680 bytes and placed the file in a scratch folder.
+  sha256sum matched it to the draft. Asked as 3.1.54, it found nothing
+  newer. No website or service deployment.
 - Not tested. `scripts/probes/keyboard.py`: it needs the screen, which
-  was in use. Two computers, and the fixes in a signed program.
+  was in use. Two computers, and the fixes in a signed program with a
+  real player.
 
 ## YouTube Music live run (2026-12-25)
 
